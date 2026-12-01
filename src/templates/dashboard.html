@@ -380,6 +380,7 @@ document.getElementById("foot").textContent =
   const tbl=document.getElementById("standings");
   tbl.innerHTML=`<thead><tr><th>#</th><th class="l">Team</th><th>Record</th>
     <th title="Your weekly score against all 11 opponents, every week">All-Play</th>
+    <th title="Weekly top scores · $${DATA.weeklyPrize} each">Wkly $</th>
     <th>PPG</th><th>PF</th><th>PA</th>
     <th>Luck</th><th>Power</th><th>Playoffs</th><th>Title</th></tr></thead>`;
   const tb=document.createElement("tbody");
@@ -391,6 +392,7 @@ document.getElementById("foot").textContent =
       <td class="l"><span class="dot" style="background:${cv(r.key)}"></span>${nmCell(r.key)}</td>
       <td>${r.record}</td>
       <td>${r.allPlay} <span style="color:var(--muted)">${r.apPct.toFixed(3).replace(/^0/,"")}</span></td>
+      <td title="${r.highWeeks.length?"Top score in wk "+r.highWeeks.join(", "):"No weekly top scores yet"}">${r.winnings?"$"+r.winnings:'<span style="color:var(--muted)">—</span>'}</td>
       <td>${f1(r.ppg)}</td><td>${f1(r.pf)}</td><td>${f1(r.pa)}</td>
       <td class="${luckCls}">${r.luck>0?"+":""}${f1(r.luck)}</td>
       <td>${r.powerRank}${mv}</td>
