@@ -25,6 +25,7 @@ import pandas as pd
 from src import load
 from src.config import Settings
 from src.metrics import all_play, awards, efficiency, fun, luck, power_rankings, volatility
+from src.metrics import draft as draft_grades
 from src.simulate import simulate_playoff_odds
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
@@ -462,17 +463,21 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
     if not draft.empty and not rosters.empty:
         season_pts = rosters.groupby("player_key")["points"].sum()
         draft["points"] = draft["player_key"].map(season_pts).fillna(0.0).round(1)
-        picks = [
-            {"overall": int(r.overall), "round": int(r.round), "player": r.player_name,
-             "position": r.position, "key": r.team_key, "points": float(r.points)}
-            for r in draft.itertuples()
-        ]
-        late = [p for p in picks if p["round"] >= 8]
-        early = [p for p in picks if p["round"] <= 3]
+        graded = draft_grades.grade_picks(draft)
+        steals, busts = draft_grades.steals_and_busts(graded)
+
+        def pick_rows(df: pd.DataFrame) -> list[dict]:
+            return [
+                {"overall": int(r.overall), "round": int(r.round), "player": r.player_name,
+                 "position": r.position, "key": r.team_key, "points": float(r.points),
+                 "posMedian": round(float(r.pos_median), 1), "vsMedian": round(float(r.vs_median), 1)}
+                for r in df.itertuples()
+            ]
+
         team_totals = draft.groupby("team_key")["points"].sum().round(1)
         draft_card = {
-            "steals": sorted(late, key=lambda p: -p["points"])[:5],
-            "busts": sorted(early, key=lambda p: p["points"])[:5],
+            "steals": pick_rows(steals),
+            "busts": pick_rows(busts),
             "teams": sorted(
                 [{"key": k, "points": float(v)} for k, v in team_totals.items()],
                 key=lambda r: -r["points"],
