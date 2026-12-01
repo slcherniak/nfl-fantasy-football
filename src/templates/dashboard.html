@@ -353,7 +353,17 @@ document.getElementById("subline").textContent =
 const tileBox = document.getElementById("tiles");
 for(const t of Object.values(DATA.tiles)){
   const d=document.createElement("div"); d.className="tile";
-  const who = t.who ? `${t.who} · ${nm(t.key)}` : nm(t.key);
+  if(t.keys){  /* weekly pot: season leader(s) by weekly top scores */
+    const n = Number.isInteger(t.count) ? t.count : t.count.toFixed(1);
+    const wks = `${n} wk${t.count===1?"":"s"}${t.keys.length>1?" each":""}`;
+    d.title = t.keys.map(nm).join(", ");
+    d.innerHTML=`<div class="lbl">${t.label} · ${t.scope}</div>
+      <div class="num">$${t.money}</div>
+      <div class="who" style="white-space:normal">${t.keys.map(k=>`<span class="dot" style="background:${cv(k)}"></span>${short(k)}`).join(", ")} · ${wks}</div>`;
+    tileBox.appendChild(d); continue;
+  }
+  const who = t.who ? `${t.who} · ${short(t.key)}` : short(t.key);
+  d.title = nm(t.key);
   d.innerHTML=`<div class="lbl">${t.label} · Wk ${DATA.asOfWeek}</div>
     <div class="num">${f1(t.points)}</div>
     <div class="who"><span class="dot" style="background:${cv(t.key)}"></span>${who}</div>`;

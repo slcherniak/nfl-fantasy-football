@@ -291,6 +291,25 @@ class TestAwards:
         assert result["most_points_on_bench"]["team_key"] == "B"
         assert result["most_points_on_bench"]["points"] == pytest.approx(22.5)
 
+    def test_weekly_high_scores(self, matchups):
+        # Week tops: wk1 A 100, wk2 D 110, wk3 D 120
+        counts = awards.weekly_high_scores(matchups)
+        assert counts.to_dict() == {"D": 2.0, "A": 1.0}
+        assert list(counts.index) == ["D", "A"]
+
+    def test_weekly_high_score_tie_splits(self, matchups):
+        tied = pd.concat([matchups, pd.DataFrame([
+            make_row(4, "A", "B", 130, 130, "T"), make_row(4, "B", "A", 130, 130, "T"),
+            make_row(4, "C", "D", 70, 80, "L"), make_row(4, "D", "C", 80, 70, "W"),
+        ])])
+        counts = awards.weekly_high_scores(tied)
+        assert counts.to_dict() == {"D": 2.0, "A": 1.5, "B": 0.5}
+
+    def test_weekly_high_scores_skip_incomplete(self, matchups):
+        future = make_row(4, "B", "A", 0, 0, None) | {"is_complete": 0}
+        counts = awards.weekly_high_scores(pd.concat([matchups, pd.DataFrame([future])]))
+        assert "B" not in counts
+
 
 # ---------------------------------------------------------------------------
 # Playoff simulation (deterministic when sigma ~ 0)

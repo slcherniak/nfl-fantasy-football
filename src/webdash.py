@@ -521,6 +521,15 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
             tiles[slot] = {"label": label, "key": a["team_key"], "points": round(a["points"], 1)}
     if best_pickup_tile:
         tiles["best_pickup"] = best_pickup_tile
+    # Weekly pot: the week's top scorer takes the prize. Season leader(s).
+    highs = awards.weekly_high_scores(matchups)
+    if not highs.empty:
+        prize = float(settings.raw.get("league", {}).get("weekly_prize", 40))
+        leaders = [str(k) for k, n in highs.items() if n == highs.iloc[0]]
+        tiles["weekly_pot"] = {
+            "label": "Weekly $", "scope": "Season", "keys": leaders,
+            "count": float(highs.iloc[0]), "money": round(float(highs.iloc[0]) * prize),
+        }
 
     return {
         "asOfWeek": latest,

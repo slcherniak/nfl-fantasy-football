@@ -57,6 +57,26 @@ def weekly_awards(week_matchups: pd.DataFrame, week_efficiency: pd.DataFrame | N
     return awards
 
 
+def weekly_high_scores(matchups: pd.DataFrame) -> pd.Series:
+    """Season count of weekly top scores per team (the weekly pot).
+
+    Only completed regular-season weeks count. A tie for the week's top score
+    splits that week's credit evenly. Returns team_key → count, highest first
+    (ties broken by team_key), omitting teams with none.
+    """
+    m = matchups
+    if "is_complete" in m:
+        m = m[m["is_complete"] == 1]
+    if "is_playoffs" in m:
+        m = m[m["is_playoffs"] == 0]
+    if m.empty:
+        return pd.Series(dtype=float)
+    top = m[m["points_for"] == m.groupby("week")["points_for"].transform("max")]
+    share = 1.0 / top.groupby("week")["team_key"].transform("count")
+    counts = share.groupby(top["team_key"]).sum()
+    return counts.sort_index().sort_values(ascending=False, kind="stable")
+
+
 AWARD_LABELS = {
     "highest_score": "Highest score",
     "lowest_score": "Lowest score",
