@@ -136,6 +136,30 @@ class TestParseRoster:
         assert dst["points"] == pytest.approx(13.00)
         assert dst["player_key"] == "jaguars"          # slug fallback (no numeric id)
 
+    def test_scrape_replaces_hand_entered_rows(self, tmp_path):
+        """Rows keyed 'manual:...' (entered while scraping was blocked) are
+        dropped for a team-week once its real lineup is scraped; other weeks
+        and real-keyed rows are untouched."""
+        from src import models
+        from src.scrape import fetch_rosters_for_week
+
+        conn = models.connect(tmp_path / "t.db")
+        conn.execute("INSERT INTO teams (team_key, team_id, name) VALUES ('1', 1, 'A')")
+        manual = {"team_key": "1", "player_key": "manual:baker-mayfield", "player_name": "Baker Mayfield",
+                  "position": "QB", "eligible_positions": "QB", "slot": "BN", "points": 16.92}
+        models.upsert(conn, "rosters", [dict(manual, week=1), dict(manual, week=2)],
+                      ["week", "team_key", "player_key"])
+
+        class StubScraper:
+            def get(self, path):
+                return soup_of(ROSTER_HTML)
+
+        fetch_rosters_for_week(StubScraper(), conn, 1)
+        keys = {(w, k) for w, k in conn.execute("SELECT week, player_key FROM rosters")}
+        assert (1, "manual:baker-mayfield") not in keys      # replaced by the scrape
+        assert (2, "manual:baker-mayfield") in keys          # other week untouched
+        assert (1, "29369") in keys                          # real lineup landed
+
     def test_feeds_efficiency_metric(self):
         """Scraped rows must satisfy the efficiency engine's contract."""
         import pandas as pd
