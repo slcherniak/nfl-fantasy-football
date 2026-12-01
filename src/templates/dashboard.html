@@ -283,7 +283,7 @@ html{-webkit-text-size-adjust:100%}
 
 <section id="draftSec" data-tab="market" hidden>
   <div class="sec-head"><h2>Draft Report Card</h2></div>
-  <p class="sec-sub">Every pick graded by the player's total season points, wherever they ended up. Steals are round 8+; busts are rounds 1–3.</p>
+  <p class="sec-sub">Every pick graded against his draft slot at his position: the 6th RB taken is expected to score what the 6th-best RB actually scored. So a QB has to beat the QBs drafted around him, not running backs. Points count wherever the player ended up. Steals are round 5+; busts are rounds 1–4.</p>
   <div class="duo">
     <div><h3 class="sub-h">Points drafted per team</h3>
       <div class="chart-card"><div class="scrollwrap"><svg id="draftTeams"></svg></div></div></div>
@@ -353,7 +353,17 @@ document.getElementById("subline").textContent =
 const tileBox = document.getElementById("tiles");
 for(const t of Object.values(DATA.tiles)){
   const d=document.createElement("div"); d.className="tile";
-  const who = t.who ? `${t.who} · ${nm(t.key)}` : nm(t.key);
+  if(t.keys){  /* weekly pot: season leader(s) by weekly top scores */
+    const n = Number.isInteger(t.count) ? t.count : t.count.toFixed(1);
+    const wks = `${n} wk${t.count===1?"":"s"}${t.keys.length>1?" each":""}`;
+    d.title = t.keys.map(nm).join(", ");
+    d.innerHTML=`<div class="lbl">${t.label} · ${t.scope}</div>
+      <div class="num">$${t.money}</div>
+      <div class="who" style="white-space:normal">${t.keys.map(k=>`<span class="dot" style="background:${cv(k)}"></span>${short(k)}`).join(", ")} · ${wks}</div>`;
+    tileBox.appendChild(d); continue;
+  }
+  const who = t.who ? `${t.who} · ${short(t.key)}` : short(t.key);
+  d.title = nm(t.key);
   d.innerHTML=`<div class="lbl">${t.label} · Wk ${DATA.asOfWeek}</div>
     <div class="num">${f1(t.points)}</div>
     <div class="who"><span class="dot" style="background:${cv(t.key)}"></span>${who}</div>`;
@@ -370,6 +380,7 @@ document.getElementById("foot").textContent =
   const tbl=document.getElementById("standings");
   tbl.innerHTML=`<thead><tr><th>#</th><th class="l">Team</th><th>Record</th>
     <th title="Your weekly score against all 11 opponents, every week">All-Play</th>
+    <th title="Weekly top scores · $${DATA.weeklyPrize} each">Wkly $</th>
     <th>PPG</th><th>PF</th><th>PA</th>
     <th>Luck</th><th>Power</th><th>Playoffs</th><th>Title</th></tr></thead>`;
   const tb=document.createElement("tbody");
@@ -381,6 +392,7 @@ document.getElementById("foot").textContent =
       <td class="l"><span class="dot" style="background:${cv(r.key)}"></span>${nmCell(r.key)}</td>
       <td>${r.record}</td>
       <td>${r.allPlay} <span style="color:var(--muted)">${r.apPct.toFixed(3).replace(/^0/,"")}</span></td>
+      <td title="${r.highWeeks.length?"Top score in wk "+r.highWeeks.join(", "):"No weekly top scores yet"}">${r.winnings?"$"+r.winnings:'<span style="color:var(--muted)">—</span>'}</td>
       <td>${f1(r.ppg)}</td><td>${f1(r.pf)}</td><td>${f1(r.pa)}</td>
       <td class="${luckCls}">${r.luck>0?"+":""}${f1(r.luck)}</td>
       <td>${r.powerRank}${mv}</td>
@@ -831,10 +843,10 @@ scatter("rangeQuad", DATA.rangeQuad, {
     hover(bar,`<b>${nm(r.key)}</b>: drafted players have scored ${f1(r.points)} pts this season (wherever they play now)`);
     S("text",{x:X(r.points)+6,y:by+bh/2+4,class:"axis-t",css:FIT?"font-size:10.5px":"font-size:12px",text:Math.round(r.points)},svg);
   });
-  const li=p=>`<li><b>${p.player}</b> (${p.position||"?"}, rd ${p.round} pk ${p.overall}) — ${f1(p.points)} pts · <span class="dot" style="background:${cv(p.key)};display:inline-block;width:8px;height:8px;border-radius:50%"></span> ${short(p.key)}</li>`;
+  const li=p=>{const P=p.position||"";return `<li title="${f1(p.points)} pts; a ${P}${p.draftRank} slot expects ${f1(p.expected)}"><b>${p.player}</b> <span style="white-space:nowrap">· <span class="dot" style="background:${cv(p.key)};display:inline-block;width:8px;height:8px;border-radius:50%"></span> ${short(p.key)}</span><br><span style="color:var(--ink-2)">Rd ${p.round} · drafted ${P}${p.draftRank} → finished ${P}${p.finishRank}</span> · <b>${(p.value>0?"+":"−")+Math.round(Math.abs(p.value))}</b> pts</li>`;};
   document.getElementById("draftLists").innerHTML =
-    `<div class="tile" style="margin-bottom:10px"><div class="lbl">Steals (round 8+)</div><ul class="plain">${DC.steals.map(li).join("")}</ul></div>`+
-    `<div class="tile"><div class="lbl">Busts (rounds 1–3)</div><ul class="plain">${DC.busts.map(li).join("")}</ul></div>`;
+    `<div class="tile" style="margin-bottom:10px"><div class="lbl">Steals (round 5+)</div><ul class="plain">${DC.steals.map(li).join("")}</ul></div>`+
+    `<div class="tile"><div class="lbl">Busts (rounds 1–4)</div><ul class="plain">${DC.busts.map(li).join("")}</ul></div>`;
 })();
 
 /* ---- deadline war room ---- */

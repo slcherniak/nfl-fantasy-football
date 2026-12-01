@@ -13,6 +13,8 @@ league:
   expected_num_teams: 12
   # Short display names on charts, keyed by team key (stable across Yahoo
   # renames). Teams not listed get the first meaningful word of their name.
+  # Weekly pot: the week's highest scorer wins this much (ties split it).
+  weekly_prize: 40
   nicknames:
     "3": Factory    # The Freak Factory
     "10": Bandits   # The Backdoor Bandits

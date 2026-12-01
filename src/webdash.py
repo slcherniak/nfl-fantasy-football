@@ -25,6 +25,7 @@ import pandas as pd
 from src import load
 from src.config import Settings
 from src.metrics import all_play, awards, efficiency, fun, luck, power_rankings, volatility
+from src.metrics import draft as draft_grades
 from src.simulate import simulate_playoff_odds
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
@@ -138,6 +139,11 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
 
     # --- standings table --------------------------------------------------
     season_ap_idx = all_play.season_all_play(weekly_ap).set_index("team_key")
+    # Weekly pot: the week's top scorer takes the prize (ties split it).
+    weekly_prize = float(settings.raw.get("league", {}).get("weekly_prize", 40))
+    highs = awards.weekly_high_scores(matchups)
+    top_rows = matchups[matchups["points_for"] == matchups.groupby("week")["points_for"].transform("max")]
+    high_weeks = top_rows.groupby("team_key")["week"].apply(lambda w: sorted(int(x) for x in w)).to_dict()
     standings = []
     for key in teams["team_key"]:
         lrow = luck_df.loc[key]
@@ -161,6 +167,9 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
             "playoffOdds": float(final_odds.loc[key, "playoffs_odds"]) if final_odds is not None else None,
             "titleOdds": float(final_odds.loc[key, "title_odds"]) if final_odds is not None else None,
         })
+        row["highs"] = float(highs.get(key, 0.0))
+        row["highWeeks"] = high_weeks.get(key, [])
+        row["winnings"] = round(row["highs"] * weekly_prize)
         # Three decimals, past _round_map's default two: .596 and .600 differ.
         row["apPct"] = round(float(ap["ap_win_pct"]), 3)
         standings.append(row)
@@ -409,9 +418,12 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
                      "points_against": float(ppg_now.get(winner, 100)) + 5,
                      "result": "L", "is_playoffs": 0, "is_complete": 1},
                 ])
+                # Fix only this game; the rest of next week's slate is still
+                # simulated, so rivals don't silently skip a week.
+                this_game = (remaining["week"] == next_week) & remaining["team_key"].isin([a, b])
                 cond = simulate_playoff_odds(
                     pd.concat([matchups, synth], ignore_index=True),
-                    remaining[remaining["week"] > next_week],
+                    remaining[~this_game],
                     num_playoff_teams=int(playoff_cfg["num_playoff_teams"]),
                     num_byes=int(playoff_cfg["num_byes"]),
                     num_sims=1500, random_seed=ODDS_RACE_SEED,
@@ -451,17 +463,27 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
     if not draft.empty and not rosters.empty:
         season_pts = rosters.groupby("player_key")["points"].sum()
         draft["points"] = draft["player_key"].map(season_pts).fillna(0.0).round(1)
-        picks = [
-            {"overall": int(r.overall), "round": int(r.round), "player": r.player_name,
-             "position": r.position, "key": r.team_key, "points": float(r.points)}
-            for r in draft.itertuples()
-        ]
-        late = [p for p in picks if p["round"] >= 8]
-        early = [p for p in picks if p["round"] <= 3]
+        season_pool = (
+            rosters.groupby("player_key")
+            .agg(position=("position", "first"), points=("points", "sum"))
+            .reset_index(drop=True)
+        )
+        graded = draft_grades.grade_picks(draft, season_pool)
+        steals, busts = draft_grades.steals_and_busts(graded)
+
+        def pick_rows(df: pd.DataFrame) -> list[dict]:
+            return [
+                {"overall": int(r.overall), "round": int(r.round), "player": r.player_name,
+                 "position": r.position, "key": r.team_key, "points": float(r.points),
+                 "draftRank": int(r.draft_rank), "finishRank": int(r.finish_rank),
+                 "expected": round(float(r.expected), 1), "value": round(float(r.value), 1)}
+                for r in df.itertuples()
+            ]
+
         team_totals = draft.groupby("team_key")["points"].sum().round(1)
         draft_card = {
-            "steals": sorted(late, key=lambda p: -p["points"])[:5],
-            "busts": sorted(early, key=lambda p: p["points"])[:5],
+            "steals": pick_rows(steals),
+            "busts": pick_rows(busts),
             "teams": sorted(
                 [{"key": k, "points": float(v)} for k, v in team_totals.items()],
                 key=lambda r: -r["points"],
@@ -518,6 +540,14 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
             tiles[slot] = {"label": label, "key": a["team_key"], "points": round(a["points"], 1)}
     if best_pickup_tile:
         tiles["best_pickup"] = best_pickup_tile
+    # Weekly pot: the week's top scorer takes the prize. Season leader(s).
+    if not highs.empty:
+        prize = weekly_prize
+        leaders = [str(k) for k, n in highs.items() if n == highs.iloc[0]]
+        tiles["weekly_pot"] = {
+            "label": "Weekly $", "scope": "Season", "keys": leaders,
+            "count": float(highs.iloc[0]), "money": round(float(highs.iloc[0]) * prize),
+        }
 
     return {
         "asOfWeek": latest,
@@ -542,6 +572,7 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
         "warRoom": war_room,
         "txns": txn_data,
         "tiles": tiles,
+        "weeklyPrize": round(weekly_prize),
     }
 
 
