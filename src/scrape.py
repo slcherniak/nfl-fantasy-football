@@ -267,6 +267,12 @@ def fetch_rosters_for_week(scraper: YahooScraper, conn: sqlite3.Connection, week
     for team_id in team_ids:
         soup = scraper.get(f"/{team_id}?week={week}")
         rows = parse_roster(soup, str(team_id), week)
+        # Hand-entered rows (keyed 'manual:...' when scraping was blocked)
+        # give way to the real lineup once it can be scraped.
+        conn.execute(
+            "DELETE FROM rosters WHERE week = ? AND team_key = ? AND player_key LIKE 'manual:%'",
+            (week, str(team_id)),
+        )
         total += models.upsert(conn, "rosters", rows, ["week", "team_key", "player_key"])
     logger.info("Week %d: upserted %d roster rows (scraped)", week, total)
     return total
