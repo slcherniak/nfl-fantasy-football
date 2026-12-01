@@ -11,6 +11,11 @@ league:
   # actual count differs from this, the run logs a loud warning (settings
   # allow up to 14).
   expected_num_teams: 12
+  # Short display names on charts, keyed by team key (stable across Yahoo
+  # renames). Teams not listed get the first meaningful word of their name.
+  nicknames:
+    "3": Factory    # The Freak Factory
+    "10": Bandits   # The Backdoor Bandits
 
 playoffs:
   num_playoff_teams: 6
