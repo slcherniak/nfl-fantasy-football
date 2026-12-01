@@ -90,3 +90,28 @@ class TestTxnWeek:
         assert _txn_week(datetime.datetime(2026, 9, 16)) == 2   # Wed of week 2
         assert _txn_week(datetime.datetime(2026, 8, 20)) == 1   # preseason clamps to 1
         assert _txn_week(datetime.datetime(2027, 1, 30)) == 17  # post-season clamps
+
+
+def test_scrape_replaces_hand_entered_transactions(tmp_path):
+    """Rows typed 'manual' are cleared once a real transactions page parses;
+    an empty or unreadable first page leaves them alone."""
+    from src import models
+    from src.scrape import fetch_transactions
+
+    conn = models.connect(tmp_path / "t.db")
+    manual = {"transaction_key": "2026-11-29-1", "player_key": "manual:drew-stevens", "type": "manual",
+              "week": 12, "timestamp": 0, "team_key": "1", "player_name": "Drew Stevens",
+              "move_type": "add", "faab_spent": None}
+    models.upsert(conn, "transactions", [manual], ["transaction_key", "player_key", "move_type"])
+
+    class Stub:
+        league_id = "392520"
+        def __init__(self, html): self.html = html
+        def get(self, path): return BeautifulSoup(self.html, "lxml")
+
+    fetch_transactions(Stub("<html></html>"), conn, max_pages=1)
+    assert conn.execute("SELECT COUNT(*) FROM transactions WHERE type='manual'").fetchone()[0] == 1
+
+    fetch_transactions(Stub(TXN_HTML), conn, max_pages=1)
+    assert conn.execute("SELECT COUNT(*) FROM transactions WHERE type='manual'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] > 0

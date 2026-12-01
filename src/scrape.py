@@ -405,6 +405,10 @@ def fetch_transactions(scraper: YahooScraper, conn: sqlite3.Connection, max_page
         rows = parse_transactions(scraper.get(path), scraper.league_id)
         if not rows:
             break
+        if page == 0:
+            # Hand-entered rows (type 'manual', entered while scraping was
+            # blocked) give way to Yahoo's own once the list is readable.
+            conn.execute("DELETE FROM transactions WHERE type = 'manual'")
         existing = {
             (r[0], r[1], r[2])
             for r in conn.execute(
