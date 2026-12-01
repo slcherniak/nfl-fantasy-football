@@ -283,7 +283,7 @@ html{-webkit-text-size-adjust:100%}
 
 <section id="draftSec" data-tab="market" hidden>
   <div class="sec-head"><h2>Draft Report Card</h2></div>
-  <p class="sec-sub">Every pick graded against the median drafted player at the same position, so a QB has to beat other QBs, not running backs. Points count wherever the player ended up. Steals are round 8+; busts are rounds 1–3.</p>
+  <p class="sec-sub">Every pick graded against his draft slot at his position: the 6th RB taken is expected to score what the 6th-best RB actually scored. So a QB has to beat the QBs drafted around him, not running backs. Points count wherever the player ended up. Steals are round 5+; busts are rounds 1–4.</p>
   <div class="duo">
     <div><h3 class="sub-h">Points drafted per team</h3>
       <div class="chart-card"><div class="scrollwrap"><svg id="draftTeams"></svg></div></div></div>
@@ -843,11 +843,10 @@ scatter("rangeQuad", DATA.rangeQuad, {
     hover(bar,`<b>${nm(r.key)}</b>: drafted players have scored ${f1(r.points)} pts this season (wherever they play now)`);
     S("text",{x:X(r.points)+6,y:by+bh/2+4,class:"axis-t",css:FIT?"font-size:10.5px":"font-size:12px",text:Math.round(r.points)},svg);
   });
-  const sgn=v=>(v>0?"+":v<0?"−":"")+f1(Math.abs(v));
-  const li=p=>`<li title="${f1(p.points)} pts; median drafted ${p.position||"player"}: ${f1(p.posMedian)}"><b>${p.player}</b> (${p.position||"?"}, rd ${p.round} pk ${p.overall}) — <b class="${p.vsMedian>=0?"pos":"neg"}">${sgn(p.vsMedian)}</b> vs ${p.position||"pick"} median · <span class="dot" style="background:${cv(p.key)};display:inline-block;width:8px;height:8px;border-radius:50%"></span> ${short(p.key)}</li>`;
+  const li=p=>{const P=p.position||"";return `<li title="${f1(p.points)} pts; a ${P}${p.draftRank} slot expects ${f1(p.expected)}"><b>${p.player}</b> <span style="white-space:nowrap">· <span class="dot" style="background:${cv(p.key)};display:inline-block;width:8px;height:8px;border-radius:50%"></span> ${short(p.key)}</span><br><span style="color:var(--ink-2)">Rd ${p.round} · drafted ${P}${p.draftRank} → finished ${P}${p.finishRank}</span> · <b>${(p.value>0?"+":"−")+Math.round(Math.abs(p.value))}</b> pts</li>`;};
   document.getElementById("draftLists").innerHTML =
-    `<div class="tile" style="margin-bottom:10px"><div class="lbl">Steals (round 8+)</div><ul class="plain">${DC.steals.map(li).join("")}</ul></div>`+
-    `<div class="tile"><div class="lbl">Busts (rounds 1–3)</div><ul class="plain">${DC.busts.map(li).join("")}</ul></div>`;
+    `<div class="tile" style="margin-bottom:10px"><div class="lbl">Steals (round 5+)</div><ul class="plain">${DC.steals.map(li).join("")}</ul></div>`+
+    `<div class="tile"><div class="lbl">Busts (rounds 1–4)</div><ul class="plain">${DC.busts.map(li).join("")}</ul></div>`;
 })();
 
 /* ---- deadline war room ---- */

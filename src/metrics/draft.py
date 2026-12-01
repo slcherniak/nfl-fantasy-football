@@ -1,45 +1,61 @@
-"""Draft report card: grade every pick against its own position.
+"""Draft report card: grade every pick against what its draft slot implied.
 
-Raw season points crown late-round QBs as "steals" simply because QBs
-outscore everyone. Instead each pick is measured against the median drafted
-player at the same position: a steal is a late pick who beat his position's
-typical draftee by the most points, a bust an early pick who fell furthest
-short of it.
+Each pick has a positional draft rank (Saquon taken 6th among RBs = RB6).
+The expected points for that slot are what the 6th-best RB actually scored
+this season, so every position is judged on its own scale: a late QB has to
+outscore the QBs ranked where he was drafted, not running backs.
+
+  value = player's points − points of the player who finished at his
+          positional draft rank
+
+A steal (round 5+) beat his slot by the most; a bust (rounds 1–4) fell
+furthest short of it.
 """
 
 from __future__ import annotations
 
 import pandas as pd
 
-STEAL_MIN_ROUND = 8
-BUST_MAX_ROUND = 3
+STEAL_MIN_ROUND = 5
+BUST_MAX_ROUND = 4
 
 
-def grade_picks(picks: pd.DataFrame) -> pd.DataFrame:
-    """Add `pos_median` and `vs_median` (points minus pos_median).
+def grade_picks(picks: pd.DataFrame, season: pd.DataFrame) -> pd.DataFrame:
+    """Grade picks against their positional draft slot.
 
-    Expects columns `position` and `points`. Picks with no position are
-    graded against the median of all picks.
+    `picks`: overall, round, position, points (one row per draft pick).
+    `season`: position, points for every player who scored this season
+    (drafted or not), used for finish ranks and slot expectations.
+
+    Adds `draft_rank` (order taken within position), `finish_rank`,
+    `expected` (points of the player finishing at draft_rank; 0 past the
+    end of the pool) and `value` (points − expected).
     """
     out = picks.copy()
-    pos = out["position"].fillna("?")
-    out["pos_median"] = out.groupby(pos)["points"].transform("median")
-    out.loc[out["position"].isna(), "pos_median"] = out["points"].median()
-    out["vs_median"] = out["points"] - out["pos_median"]
+    out["draft_rank"] = out.groupby("position", dropna=False)["overall"].rank(method="first").astype(int)
+    pools = {
+        pos: grp.sort_values(ascending=False).reset_index(drop=True)
+        for pos, grp in season.groupby("position")["points"]
+    }
+    empty = pd.Series(dtype=float)
+    out["expected"] = [
+        float(pools.get(pos, empty).get(rank - 1, 0.0))
+        for pos, rank in zip(out["position"], out["draft_rank"])
+    ]
+    out["finish_rank"] = [
+        int((pools.get(pos, empty) > pts).sum()) + 1
+        for pos, pts in zip(out["position"], out["points"])
+    ]
+    out["value"] = out["points"] - out["expected"]
     return out
 
 
 def steals_and_busts(graded: pd.DataFrame, n: int = 5) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Top-n late-round steals and early-round busts by `vs_median`.
-
-    A steal must beat his position median and a bust must fall short of it,
-    so an early pick who merely matched the median is not called a bust.
-    Ties are broken by draft slot (earlier overall pick first) so re-runs
-    never reorder the lists.
-    """
-    by = ["vs_median", "overall"]
-    late = graded[(graded["round"] >= STEAL_MIN_ROUND) & (graded["vs_median"] > 0)]
-    early = graded[(graded["round"] <= BUST_MAX_ROUND) & (graded["vs_median"] < 0)]
+    """Top-n steals (round 5+, beat their slot) and busts (rounds 1–4,
+    fell short of it) by `value`. Ties go to the earlier overall pick."""
+    by = ["value", "overall"]
+    late = graded[(graded["round"] >= STEAL_MIN_ROUND) & (graded["value"] > 0)]
+    early = graded[(graded["round"] <= BUST_MAX_ROUND) & (graded["value"] < 0)]
     steals = late.sort_values(by, ascending=[False, True]).head(n)
     busts = early.sort_values(by, ascending=[True, True]).head(n)
     return steals, busts
