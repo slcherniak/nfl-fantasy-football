@@ -409,9 +409,12 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
                      "points_against": float(ppg_now.get(winner, 100)) + 5,
                      "result": "L", "is_playoffs": 0, "is_complete": 1},
                 ])
+                # Fix only this game; the rest of next week's slate is still
+                # simulated, so rivals don't silently skip a week.
+                this_game = (remaining["week"] == next_week) & remaining["team_key"].isin([a, b])
                 cond = simulate_playoff_odds(
                     pd.concat([matchups, synth], ignore_index=True),
-                    remaining[remaining["week"] > next_week],
+                    remaining[~this_game],
                     num_playoff_teams=int(playoff_cfg["num_playoff_teams"]),
                     num_byes=int(playoff_cfg["num_byes"]),
                     num_sims=1500, random_seed=ODDS_RACE_SEED,
