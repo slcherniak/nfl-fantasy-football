@@ -412,21 +412,44 @@ function scatter(id, pts, opt){
   /* Fit the quadrant to the phone instead of forcing a sideways swipe:
      below 620px of card width, shrink the viewBox so text renders 1:1. */
   const avail=(svg.closest(".scrollwrap")||svg.parentNode).clientWidth||660;
-  const W=avail<620?Math.max(350,avail):660, H=W<620?440:470,
-        M=W<620?{l:42,r:88,t:30,b:44}:{l:62,r:116,t:34,b:46};
-  if(W<620) svg.classList.add("fit");
+  const FIT=avail<620, W=FIT?Math.max(350,avail):660;
+  const q=opt.quadLabels||{};
+  /* Quadrant names live outside the plot (top pair above it, bottom pair
+     under the x-axis title) so they never sit under a dot. A pair that
+     won't fit side by side stacks onto two lines. */
+  const qRuler=S("text",{x:-999,y:-999,class:"quad-lbl",text:""},svg);
+  const qW=t=>{qRuler.textContent="↖ "+t; return qRuler.getComputedTextLength()||t.length*9.5;};
+  const pairRows=(l,r)=>(!l||!r)?1:(qW(l)+qW(r)+24>W-(FIT?58:82)?2:1);
+  const topRows=(q.tl||q.tr)?pairRows(q.tl,q.tr):0, botRows=(q.bl||q.br)?pairRows(q.bl,q.br):0;
+  const M=FIT?{l:46,r:12,t:12+topRows*16,b:46+botRows*16}:{l:62,r:20,t:14+topRows*17,b:50+botRows*17};
+  qRuler.remove();
+  const H=(FIT?430:460)+topRows*16+botRows*16;
+  if(FIT) svg.classList.add("fit");
   svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
   const xs=pts.map(p=>p.x), ys=pts.map(p=>p.y);
-  const pad=(a)=>{const lo=Math.min(...a),hi=Math.max(...a),p=(hi-lo)*0.14||1;return [lo-p,hi+p];};
+  const pad=(a)=>{const lo=Math.min(...a),hi=Math.max(...a),p=(hi-lo)*0.1||1;return [lo-p,hi+p];};
   let [x0,x1]=opt.xDomain||pad(xs), [y0,y1]=opt.yDomain||pad(ys);
   if(opt.square){ const lo=Math.min(x0,y0),hi=Math.max(x1,y1); x0=y0=lo; x1=y1=hi; }
+  /* Round-number ticks (1, 2, 2.5, 5 × 10^k); the domain snaps out to the
+     nearest tick, plus a sliver so dots on a tick aren't clipped. */
+  const niceStep=(lo,hi,n)=>{const raw=(hi-lo)/n||1, k=Math.pow(10,Math.floor(Math.log10(raw)));
+    for(const m of (opt.intTicks?[1,2,5,10]:[1,2,2.5,5,10])) if(raw<=m*k) return m*k; return 10*k;};
+  const nice=(lo,hi,n)=>{const st=niceStep(lo,hi,n), a=Math.floor(lo/st+1e-9)*st, b=Math.ceil(hi/st-1e-9)*st;
+    const t=[]; for(let v=a; v<=b+st/2; v+=st) t.push(+v.toFixed(6)); return {st,t,lo:a-st*0.12,hi:b+st*0.12};};
+  const nT=(FIT?4:5)+(opt.intTicks?1:0);
+  const nx=nice(x0,x1,nT), ny=nice(y0,y1,nT);
+  if(opt.square){ const lo=Math.min(nx.lo,ny.lo), hi=Math.max(nx.hi,ny.hi); nx.lo=ny.lo=lo; nx.hi=ny.hi=hi; }
+  [x0,x1,y0,y1]=[nx.lo,nx.hi,ny.lo,ny.hi];
   const X=v=>M.l+(v-x0)/(x1-x0)*(W-M.l-M.r), Y=v=>H-M.b-(v-y0)/(y1-y0)*(H-M.t-M.b);
-  const ticks=(a,b,n)=>{const out=[],s=(b-a)/n;for(let i=0;i<=n;i++)out.push(a+s*i);return out;};
-  for(const t of ticks(x0,x1,5)){ S("line",{x1:X(t),x2:X(t),y1:M.t,y2:H-M.b,stroke:"var(--grid)","stroke-width":1},svg);
-    S("text",{x:X(t),y:H-M.b+18,"text-anchor":"middle",class:"axis-t",text:opt.xFmt(t)},svg); }
-  for(const t of ticks(y0,y1,5)){ S("line",{x1:M.l,x2:W-M.r,y1:Y(t),y2:Y(t),stroke:"var(--grid)","stroke-width":1},svg);
-    S("text",{x:M.l-8,y:Y(t)+4,"text-anchor":"end",class:"axis-t",text:opt.yFmt(t)},svg); }
-  S("text",{x:(M.l+W-M.r)/2,y:H-8,"text-anchor":"middle",class:"axis-lbl",text:opt.xLabel},svg);
+  /* whole-number steps drop the trailing ".0" (4.0 → 4, 86.0% → 86%) */
+  const tf=(fmt,st)=>v=>{const s=fmt(v);return Number.isInteger(st)?s.replace(/\.0(?=\D*$)/,""):s;};
+  const xT=tf(opt.xFmt,nx.st), yT=tf(opt.yFmt,ny.st);
+  for(const t of nx.t){ S("line",{x1:X(t),x2:X(t),y1:M.t,y2:H-M.b,stroke:"var(--grid)","stroke-width":1},svg);
+    S("text",{x:X(t),y:H-M.b+18,"text-anchor":"middle",class:"axis-t",text:xT(t)},svg); }
+  for(const t of ny.t){ S("line",{x1:M.l,x2:W-M.r,y1:Y(t),y2:Y(t),stroke:"var(--grid)","stroke-width":1},svg);
+    S("text",{x:M.l-8,y:Y(t)+4,"text-anchor":"end",class:"axis-t",text:yT(t)},svg); }
+  const xTitleY=H-M.b+38;
+  S("text",{x:(M.l+W-M.r)/2,y:xTitleY,"text-anchor":"middle",class:"axis-lbl",text:opt.xLabel},svg);
   S("text",{x:14,y:(M.t+H-M.b)/2,class:"axis-lbl",transform:`rotate(-90 14 ${(M.t+H-M.b)/2})`,"text-anchor":"middle",text:opt.yLabel},svg);
   /* reference lines */
   const med=a=>{const s=[...a].sort((p,q)=>p-q),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;};
@@ -435,57 +458,58 @@ function scatter(id, pts, opt){
   const mx=med(xs), my=med(ys);
   if(opt.medianX!==false) S("line",{x1:X(mx),x2:X(mx),y1:M.t,y2:H-M.b,stroke:"var(--muted)","stroke-width":1.2,"stroke-dasharray":"2 4"},svg);
   if(opt.medianY) S("line",{x1:M.l,x2:W-M.r,y1:Y(my),y2:Y(my),stroke:"var(--muted)","stroke-width":1.2,"stroke-dasharray":"2 4"},svg);
-  /* quadrant corner labels */
-  const q=opt.quadLabels||{};
-  /* On a narrow (fit-to-phone) plot the left/right captions would collide,
-     so stagger each pair onto two lines. */
-  const stag=W<620?16:0;
-  if(q.tl)S("text",{x:M.l+8,y:M.t+16,class:"quad-lbl",text:q.tl},svg);
-  if(q.tr)S("text",{x:W-M.r-8,y:M.t+16+stag,"text-anchor":"end",class:"quad-lbl",text:q.tr},svg);
-  if(q.bl)S("text",{x:M.l+8,y:H-M.b-10-stag,class:"quad-lbl",text:q.bl},svg);
-  if(q.br)S("text",{x:W-M.r-8,y:H-M.b-10,"text-anchor":"end",class:"quad-lbl",text:q.br},svg);
+  /* quadrant names, outside the plot */
+  const quad=(txt,x,y,anchor)=>txt&&S("text",{x,y,"text-anchor":anchor,class:"quad-lbl",text:txt},svg);
+  const RS=FIT?16:17;
+  if(topRows){ const y=M.t-8-(topRows-1)*RS;
+    quad(q.tl&&"↖ "+q.tl,M.l,y,"start"); quad(q.tr&&q.tr+" ↗",W-M.r,y+(topRows-1)*RS,"end"); }
+  if(botRows){ const y=xTitleY+RS+2;
+    quad(q.bl&&"↙ "+q.bl,M.l,y,"start"); quad(q.br&&q.br+" ↘",W-M.r,y+(botRows-1)*RS,"end"); }
   /* points + collision-avoiding labels: try candidate offsets around each
-     dot, rejecting any that overlaps a placed label, a dot, or the edges */
-  const CH=6.9, LH=14;
-  const boxes=pts.map(p=>({x:X(p.x)-9,y:Y(p.y)-9,w:18,h:18}));  // dot hit-boxes
+     dot, rejecting any that overlaps a placed label, a dot, or leaves the
+     plot. A label with nowhere clean to go is dropped (the dot keeps its
+     tooltip) rather than stacked on top of another. */
+  const LH=14;
+  const ruler=S("text",{x:-999,y:-999,class:"pt-lbl",text:""},svg);
+  const measure=t=>{ruler.textContent=t; return ruler.getComputedTextLength()||t.length*7;};
+  const boxes=pts.map(p=>({x:X(p.x)-8,y:Y(p.y)-8,w:16,h:16}));  // dot hit-boxes
   const hit=(a,b)=>a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h;
   const placed=[];
   function labelBox(px,py,dx,dy,anchor,w){
     const lx=px+dx, ly=py+dy;
     const bx=anchor==="start"?lx:anchor==="end"?lx-w:lx-w/2;
-    return {lx,ly,anchor,box:{x:bx,y:ly-11,w,h:LH}};
+    return {lx,ly,anchor,box:{x:bx-1,y:ly-11,w:w+2,h:LH}};
   }
-  const CANDS=[[11,4,"start"],[-11,4,"end"],[0,-13,"middle"],[0,19,"middle"],
-               [11,-10,"start"],[11,18,"start"],[-11,-10,"end"],[-11,18,"end"],
-               [11,32,"start"],[-11,32,"end"]];
+  const CANDS=[[11,4,"start"],[-11,4,"end"],[0,-13,"middle"],[0,21,"middle"],
+               [11,-10,"start"],[11,18,"start"],[-11,-10,"end"],[-11,18,"end"]];
   const labeled=[];
-  const order=[...pts].sort((a,b)=>Y(a.y)-Y(b.y));
   const textOf=opt.labelOf||(p=>short(p.key));
   const wants=opt.labelIf||(()=>true);
+  /* most extreme points first: they're the ones worth naming */
+  const cx=(M.l+W-M.r)/2, cy=(M.t+H-M.b)/2;
+  const order=[...pts].sort((a,b)=>Math.hypot(X(b.x)-cx,Y(b.y)-cy)-Math.hypot(X(a.x)-cx,Y(a.y)-cy));
   for(const p of order){
     if(!wants(p)) continue;
-    const w=textOf(p).length*CH, px=X(p.x), py=Y(p.y);
-    let pick=null;
+    const w=measure(textOf(p)), px=X(p.x), py=Y(p.y);
     for(const [dx,dy,an] of CANDS){
       const c=labelBox(px,py,dx,dy,an,w);
-      if(c.box.x<2||c.box.x+c.box.w>W-2||c.box.y<M.t-18||c.box.y+c.box.h>H-M.b+22) continue;
+      if(c.box.x<M.l+2||c.box.x+c.box.w>W-2||c.box.y<M.t-2||c.box.y+c.box.h>H-M.b+2) continue;
       if(placed.some(b=>hit(c.box,b))||boxes.some(b=>hit(c.box,b))) continue;
-      pick=c; break;
+      placed.push(c.box); labeled.push({p,...c}); break;
     }
-    if(!pick){ pick=labelBox(px,py,11,4,"start",w);
-      while(placed.some(b=>hit(pick.box,b))) { pick.ly+=14; pick.box.y+=14; } }
-    placed.push(pick.box);
-    labeled.push({p,...pick});
   }
+  ruler.remove();
   for(const p of pts){
-    const c=S("circle",{cx:X(p.x),cy:Y(p.y),r:7,css:`fill:${cv(p.key)}`,stroke:"var(--surface)","stroke-width":2},svg);
+    const c=S("circle",{cx:X(p.x),cy:Y(p.y),r:6.5,css:`fill:${cv(p.key)}`,stroke:"var(--surface)","stroke-width":2},svg);
     hover(c, `<b>${opt.titleOf?opt.titleOf(p):nm(p.key)}</b><br>${opt.xLabel}: ${opt.xFmt(p.x)}<br>${opt.yLabel}: ${opt.yFmt(p.y)}${opt.extra?opt.extra(p):""}`);
   }
   for(const l of labeled) S("text",{x:l.lx,y:l.ly,"text-anchor":l.anchor,class:"pt-lbl",text:textOf(l.p)},svg);
 }
 
+const luckMax=Math.max(...DATA.luckQuad.flatMap(p=>[p.x,p.y]));
 scatter("luckQuad", DATA.luckQuad, {
   xLabel:"Expected wins", yLabel:"Actual wins", xFmt:f1, yFmt:f1, square:true, diag:true,
+  xDomain:[0,luckMax], yDomain:[0,luckMax], intTicks:true,
   quadLabels:{tl:"Riding luck", tr:"Earning it", bl:"Just rebuilding", br:"Getting robbed"},
   extra:p=>`<br>Luck: ${p.y-p.x>0?"+":""}${f1(p.y-p.x)} wins`
 });
@@ -653,7 +677,7 @@ scatter("rangeQuad", DATA.rangeQuad, {
     const maxF=Math.max(...bids.map(b=>b.faab)), maxP=Math.max(...bids.map(b=>b.started));
     scatter("faab", bids.map(b=>({x:b.faab,y:b.started,key:b.key,b})), {
       xLabel:"FAAB spent ($)", yLabel:"Points started since", xFmt:v=>"$"+Math.round(v), yFmt:f1,
-      xDomain:[0,maxF*1.12+1], yDomain:[-2,Math.max(maxP*1.12,10)],
+      xDomain:[0,maxF], yDomain:[0,Math.max(maxP,10)],
       medianY:true,
       quadLabels:{tl:"Bargain-bin wins", tr:"Paid and got it", bl:"Cheap darts", br:"Money on fire"},
       labelOf:p=>p.b.player.length>16?p.b.player.slice(0,15)+"…":p.b.player,
