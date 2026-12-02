@@ -445,7 +445,16 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
             seed_matrix.append({"key": k, "seeds": [
                 round(float(final_odds.loc[k, f"seed{s}_odds"]), 3) for s in range(1, n_seeds + 1)
             ]})
-        seed_matrix.sort(key=lambda r: -sum(r["seeds"]))
+        # Order by expected finish: seed s weighted by its odds, missing the
+        # playoffs counted as one past the last seed. Ties (teams with no
+        # path) keep standings order: wins, then points for.
+        miss = n_seeds + 1
+        standing = {k: (-float(luck_df.loc[k, "actual_wins"]), -float(luck_df.loc[k, "points_for"]))
+                    for k in teams["team_key"]}
+        for r in seed_matrix:
+            p_in = sum(r["seeds"])
+            r["expSeed"] = round(sum((i + 1) * p for i, p in enumerate(r["seeds"])) + (1 - p_in) * miss, 3)
+        seed_matrix.sort(key=lambda r: (r["expSeed"], standing[r["key"]]))
 
     # --- power ranking history (retroactive bump chart) ------------------------
     power_weeks, power_ranks = [], {k: [] for k in teams["team_key"]}
