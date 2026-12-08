@@ -17,6 +17,7 @@
   --t1:#2a78d6;--t2:#eb6834;--t3:#1baf7a;--t4:#9c5b21;--t5:#e87ba4;--t6:#4a3aa7;
   --t7:#eda100;--t8:#00879e;--t9:#e34948;--t10:#008300;--t11:#b04fc4;--t12:#77820a;
   --heat0:#f1efe9;--heat1:#d7e3f4;--heat2:#b1cdec;--heat3:#83b0e2;--heat4:#5493da;--heat5:#2a78d6;--heat6:#1b5cab;
+  --gold:#e8b923;--silver:#b9bec5;--bronze:#c98a52;--last:#f2b8b5;--podium-ink:#1d1d1b;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -26,6 +27,7 @@
     --t1:#3987e5;--t2:#d95926;--t3:#199e70;--t4:#b5793f;--t5:#d55181;--t6:#9085e9;
     --t7:#c98500;--t8:#00a7c0;--t9:#e66767;--t10:#008300;--t11:#c46ad6;--t12:#849016;
     --heat0:#232320;--heat1:#203a57;--heat2:#28507e;--heat3:#3167a4;--heat4:#3987e5;--heat5:#6ca6ec;--heat6:#a3c8f3;
+    --gold:#d4a82a;--silver:#9ea3aa;--bronze:#b07a48;--last:#6b2a2a;--podium-ink:#141413;
     color-scheme:dark;
   }
 }
@@ -36,6 +38,7 @@
   --t1:#3987e5;--t2:#d95926;--t3:#199e70;--t4:#b5793f;--t5:#d55181;--t6:#9085e9;
   --t7:#c98500;--t8:#00a7c0;--t9:#e66767;--t10:#008300;--t11:#c46ad6;--t12:#849016;
   --heat0:#232320;--heat1:#203a57;--heat2:#28507e;--heat3:#3167a4;--heat4:#3987e5;--heat5:#6ca6ec;--heat6:#a3c8f3;
+    --gold:#d4a82a;--silver:#9ea3aa;--bronze:#b07a48;--last:#6b2a2a;--podium-ink:#141413;
   color-scheme:dark;
 }
 body{background:var(--bg);color:var(--ink);font-family:var(--body);line-height:1.5;margin:0}
@@ -49,6 +52,20 @@ section{margin-top:40px}
 .sec-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:4px}
 .sec-sub{color:var(--ink-2);font-size:14.5px;margin:0 0 14px;max-width:68ch}
 .cardgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:22px 0 6px}
+.champs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.champ{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.champ .yr{font-family:var(--display);font-weight:700;font-size:15px;letter-spacing:.08em;color:var(--muted)}
+.champ .who{font-family:var(--display);font-weight:700;font-size:24px;line-height:1.1;margin:2px 0}
+.champ .tm{font-size:13px;color:var(--ink-2)}
+.champ dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0 0;font-size:12.5px}
+.champ dt{color:var(--muted)} .champ dd{margin:0;color:var(--ink-2)}
+.champ.live{border-style:dashed}
+.records{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.rec{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.rec .lbl{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.rec .num{font-family:var(--display);font-weight:700;font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums}
+.rec .who{font-size:13.5px;color:var(--ink-2)} .rec .sub{font-size:12px;color:var(--muted);margin-top:2px}
+.tag-cur{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
 .chart-note{margin:6px 8px 4px;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .chart-note b{color:var(--ink-2);font-weight:600}
 .tile{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
@@ -151,6 +168,9 @@ html{-webkit-text-size-adjust:100%}
   /* Standings: rank is the row order anyway; drop the # column and pin the
      team column so the stats can scroll under it. */
   #standings th:first-child,#standings td:first-child{display:none}
+  #allTime th:first-child,#allTime td:first-child{
+    position:sticky;left:0;z-index:2;background:var(--surface);
+    max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:2px 0 0 var(--grid)}
   #standings th:nth-child(2),#standings td:nth-child(2){
     position:sticky;left:0;z-index:2;background:var(--surface);
     max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -172,6 +192,7 @@ html{-webkit-text-size-adjust:100%}
   <button role="tab" data-tab="market">Market</button>
   <button role="tab" data-tab="rivalries">Rivalries</button>
   <button role="tab" data-tab="whatif">What-If</button>
+  <button role="tab" data-tab="history">History</button>
 </nav>
 <p class="subline" id="subline"></p>
 
@@ -312,6 +333,37 @@ html{-webkit-text-size-adjust:100%}
   <p class="sec-sub">Each row team's weekly scores replayed against each column team's actual schedule (facing the column team where they'd meet themselves). The diagonal is reality. The argument-ender.</p>
   <div class="chart-card"><div class="scrollwrap"><svg id="swap"></svg></div>
   <div class="heat-legend" aria-hidden="true"><span>losing record</span><i style="background:var(--heat0)"></i><i style="background:var(--heat1)"></i><i style="background:var(--heat2)"></i><i style="background:var(--heat3)"></i><i style="background:var(--heat4)"></i><i style="background:var(--heat5)"></i><i style="background:var(--heat6)"></i><span>winning record</span></div></div>
+</section>
+
+<section data-tab="history" id="histChamps">
+  <div class="sec-head"><h2>Hall of Champions</h2></div>
+  <p class="sec-sub" id="histSpan"></p>
+  <div class="champs" id="champWall"></div>
+</section>
+
+<section data-tab="history">
+  <div class="sec-head"><h2>All-Time Standings</h2></div>
+  <p class="sec-sub">Every season, by manager — team names change, people don't. Record, scoring, all-play and luck are regular season only and include this season so far; finishes and titles count completed seasons.</p>
+  <div class="tablewrap"><table id="allTime"></table></div>
+</section>
+
+<section data-tab="history">
+  <div class="sec-head"><h2>Finish by Season</h2></div>
+  <p class="sec-sub">Final place each year. Gold, silver and bronze for the podium; tinted cells made the playoffs; red is last place.</p>
+  <div class="chart-card"><div class="scrollwrap"><svg id="finishGrid"></svg></div></div>
+</section>
+
+<section data-tab="history">
+  <div class="sec-head"><h2>Head-to-Head, All Time</h2></div>
+  <p class="sec-sub">Row manager's record against each column manager in every regular-season and playoff meeting (consolation games excluded). Current managers only.</p>
+  <div class="chart-card"><div class="scrollwrap"><svg id="h2hGrid"></svg></div>
+  <div class="heat-legend" aria-hidden="true"><span>losing record</span><i style="background:var(--heat0)"></i><i style="background:var(--heat1)"></i><i style="background:var(--heat2)"></i><i style="background:var(--heat3)"></i><i style="background:var(--heat4)"></i><i style="background:var(--heat5)"></i><i style="background:var(--heat6)"></i><span>winning record</span></div></div>
+</section>
+
+<section data-tab="history">
+  <div class="sec-head"><h2>The Record Book</h2></div>
+  <p class="sec-sub">All-time marks across every season Yahoo still shows, this season included. Consolation games don't count.</p>
+  <div class="records" id="recordBook"></div>
 </section>
 
 <footer id="foot"></footer>
@@ -1133,6 +1185,127 @@ scatter("rangeQuad", DATA.rangeQuad, {
   render();
 })();
 
+/* ---- league history ---- */
+(function(){
+  const HI=DATA.history; if(!HI) return;
+  const esc=t=>String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const NM=HI.names, mname=mid=>esc(NM[mid]||"?");
+  const curKey={}; HI.managers.forEach(m=>{ if(m.teamKey&&teams[m.teamKey]) curKey[m.mid]=m.teamKey; });
+  const mcol=mid=>curKey[mid]?cv(curKey[mid]):"var(--muted)";
+  const dot=mid=>`<span class="tag-cur" style="background:${mcol(mid)}"></span>`;
+  const fill=t=>esc(t).replace(/\{([0-9a-f]{10})\}/g,(_,m)=>mname(m));
+  const yrs=HI.seasons;
+  const teamIn=(mid,season)=>{ const f=(HI.finish[mid]||{})[season]; if(f) return f.team;
+    return season===HI.liveSeason&&curKey[mid]?nm(curKey[mid]):""; };
+  document.getElementById("histSpan").textContent =
+    `${yrs.length} completed seasons (${yrs[0]}–${yrs[yrs.length-1]}) plus ${HI.liveSeason} so far. `+
+    `Yahoo only shows seasons the account pulling the data played in, so anything before ${yrs[0]} is missing.`;
+
+  /* champions wall */
+  let html="";
+  if(HI.liveSeason){ const lead=DATA.standings[0];
+    html+=`<div class="champ live"><div class="yr">${HI.liveSeason} · in progress</div><div class="who">TBD</div>
+      <div class="tm">Through week ${DATA.asOfWeek}</div><dl><dt>Leader</dt><dd>${esc(short(lead.key))} (${lead.record})</dd></dl></div>`; }
+  for(const s of [...HI.summary].sort((a,b)=>b.season-a.season)){
+    const c=s.champion; if(!c) continue;
+    const fs=s.final_score?` · won the final ${s.final_score[0].toFixed(2)}–${s.final_score[1].toFixed(2)}`:"";
+    const row=(lbl,w,extra)=>w?`<dt>${lbl}</dt><dd>${mname(w.mid)}${extra?" "+extra:""}</dd>`:"";
+    html+=`<div class="champ"><div class="yr">${s.season} · champion</div>
+      <div class="who">${dot(c.mid)}${mname(c.mid)}</div>
+      <div class="tm">${esc(c.team)} · ${c.record}${fs}</div>
+      <dl>${row("Runner-up",s.runner_up)}${row("Best record",s.best_record,s.best_record&&s.best_record.record)}
+      ${row("Most points",s.points_leader,s.points_leader&&f1(s.points_leader.pf))}${row("Last place",s.last)}</dl></div>`;
+  }
+  document.getElementById("champWall").innerHTML=html;
+
+  /* all-time table */
+  const tbl=document.getElementById("allTime");
+  tbl.innerHTML=`<thead><tr><th class="l">Manager</th><th>Seasons</th><th title="Championships">Titles</th><th title="Reached the final">Finals</th>
+    <th>Playoffs</th><th>Record</th><th>Win %</th><th>PPG</th><th title="Weekly score vs every team, every week">All-Play</th>
+    <th title="Wins above what their scoring earned">Luck</th><th title="Average final place, completed seasons">Avg finish</th>
+    <th title="Weekly top scores, regular season">Wk highs</th><th title="Last-place finishes">Last</th></tr></thead>`;
+  const tb=document.createElement("tbody");
+  for(const m of HI.managers){
+    const tr=document.createElement("tr"); if(!curKey[m.mid]) tr.style.opacity=.72;
+    const lk=m.luck>0.05?"pos":m.luck<-0.05?"neg":"";
+    tr.innerHTML=`<td class="l">${dot(m.mid)}${mname(m.mid)}</td><td>${m.seasons}</td>
+      <td>${m.titles?"<b>"+m.titles+"</b>":"—"}</td><td>${m.finals||"—"}</td><td>${m.playoffs}/${m.completed}</td>
+      <td>${m.record}</td><td>${m.winPct.toFixed(3).replace(/^0/,"")}</td><td>${f1(m.ppg)}</td>
+      <td>${m.apPct.toFixed(3).replace(/^0/,"")}</td><td class="${lk}">${m.luck>0?"+":""}${f1(m.luck)}</td>
+      <td>${m.avgFinish==null?"—":f1(m.avgFinish)}</td><td>${Number.isInteger(m.weeklyHighs)?m.weeklyHighs:m.weeklyHighs.toFixed(1)}</td>
+      <td>${m.lastPlace||"—"}</td>`;
+    tb.appendChild(tr);
+  }
+  tbl.appendChild(tb);
+
+  /* finish grid */
+  (function(){
+    const svg=document.getElementById("finishGrid");
+    const rows=HI.managers.filter(m=>Object.keys(HI.finish[m.mid]||{}).length);
+    const n=yrs.length, defW=150+n*54, W=fitW(svg,defW), FIT=W<defW;
+    const M={l:FIT?78:150,t:26,r:4,b:6}, cell=(W-M.l-M.r)/n, rh=28, H=M.t+rows.length*rh+M.b;
+    svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+    yrs.forEach((y,i)=>S("text",{x:M.l+i*cell+cell/2,y:M.t-9,"text-anchor":"middle",class:"axis-t",
+      css:FIT?"font-size:10px":"",text:FIT?"’"+String(y).slice(2):y},svg));
+    rows.forEach((m,j)=>{
+      const y=M.t+j*rh;
+      S("text",{x:M.l-8,y:y+rh/2+4,"text-anchor":"end",class:"pt-lbl",css:FIT?"font-size:11px":"font-size:12.5px",
+        text:(NM[m.mid]||"?").slice(0,FIT?10:20)},svg);
+      yrs.forEach((yr,i)=>{
+        const f=(HI.finish[m.mid]||{})[yr];
+        const fillc=!f?"transparent":f.rank===1?"var(--gold)":f.rank===2?"var(--silver)":f.rank===3?"var(--bronze)"
+          :f.rank===f.n?"var(--last)":f.playoffs?"var(--heat2)":"var(--heat0)";
+        const rect=S("rect",{x:M.l+i*cell+1,y:y+1,width:cell-2,height:rh-2,rx:3,fill:fillc},svg);
+        if(!f) return;
+        S("text",{x:M.l+i*cell+cell/2,y:y+rh/2+4,"text-anchor":"middle",
+          css:`font-size:${FIT?10.5:12}px;font-weight:${f.rank<=3?700:500};fill:${f.rank<=3?"var(--podium-ink)":"var(--ink-2)"}`,
+          text:f.rank},svg);
+        hover(rect,`<b>${mname(m.mid)}</b> · ${yr}<br>${esc(f.team)}<br>Finished ${f.rank} of ${f.n} · ${f.record}${f.playoffs?" · playoffs":""}`);
+      });
+    });
+  })();
+
+  /* head-to-head grid: current managers */
+  (function(){
+    const svg=document.getElementById("h2hGrid");
+    const order=HI.h2h.order.filter(mid=>curKey[mid]);
+    const n=order.length; if(n<2) return;
+    const defW=150+n*50, W=fitW(svg,defW), FIT=W<defW;
+    const M={l:FIT?70:150,t:30,r:4,b:6}, cell=(W-M.l-M.r)/n, rh=FIT?26:28, H=M.t+n*rh+M.b;
+    svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+    const bin=p=>p>=0.8?6:p>=0.65?5:p>0.55?4:p>=0.45?3:p>0.35?2:p>0.2?1:0;
+    order.forEach((mid,i)=>S("text",{x:M.l+i*cell+cell/2,y:M.t-10,"text-anchor":"middle",class:"axis-t",
+      css:`font-size:${FIT?9.5:11}px`,text:(NM[mid]||"?").slice(0,FIT?3:6)},svg));
+    order.forEach((a,j)=>{
+      const y=M.t+j*rh;
+      S("text",{x:M.l-8,y:y+rh/2+4,"text-anchor":"end",class:"pt-lbl",css:FIT?"font-size:11px":"font-size:12.5px",
+        text:(NM[a]||"?").slice(0,FIT?9:20)},svg);
+      order.forEach((b,i)=>{
+        if(a===b){ S("rect",{x:M.l+i*cell+1,y:y+1,width:cell-2,height:rh-2,rx:3,fill:"var(--grid)"},svg); return; }
+        const c=(HI.h2h.cells[a]||{})[b];
+        const tot=c?c.w+c.l+c.t:0, p=tot?(c.w+0.5*c.t)/tot:0.5;
+        const rect=S("rect",{x:M.l+i*cell+1,y:y+1,width:cell-2,height:rh-2,rx:3,fill:tot?`var(--heat${bin(p)})`:"transparent"},svg);
+        if(!tot) return;
+        S("text",{x:M.l+i*cell+cell/2,y:y+rh/2+4,"text-anchor":"middle",
+          css:`font-size:${FIT?9.5:11}px;fill:${bin(p)>=4?"var(--surface)":"var(--ink-2)"}`,
+          text:`${c.w}-${c.l}${c.t?"-"+c.t:""}`},svg);
+        hover(rect,`<b>${mname(a)}</b> vs ${mname(b)}: ${c.w}-${c.l}${c.t?"-"+c.t:""} all time`);
+      });
+    });
+  })();
+
+  /* record book */
+  document.getElementById("recordBook").innerHTML=HI.records.map(r=>{
+    const isScore=!/streak/i.test(r.label);
+    const val=/streak/i.test(r.label)?r.value:r.value.toFixed(2);
+    const when=r.week?`Week ${r.week}, ${r.season}`:`${r.season}`;
+    const tm=teamIn(r.mid,r.season);
+    return `<div class="rec"><div class="lbl">${esc(r.label)}</div><div class="num">${val}</div>
+      <div class="who">${dot(r.mid)}${mname(r.mid)}${tm?` · <span style="color:var(--muted)">${esc(tm)}</span>`:""}</div>
+      <div class="sub">${when} · ${fill(r.detail)}</div></div>`;
+  }).join("");
+})();
+
 /* ---- tabs ----
    Runs last so it can snapshot which sections hid themselves for lack of
    data and restore exactly that state when their tab shows. Elements
@@ -1140,7 +1313,8 @@ scatter("rangeQuad", DATA.rangeQuad, {
 (function(){
   const nav=document.getElementById("tabs");
   if(!nav) return;
-  const TABS=["pulse","playoffs","managers","market","rivalries","whatif"];
+  const TABS=["pulse","playoffs","managers","market","rivalries","whatif","history"];
+  if(!DATA.history){ const b=nav.querySelector('button[data-tab="history"]'); if(b) b.remove(); }
   // hide tabs with nothing to show (e.g. What-If after the season ends)
   if(!(DATA.whatIf&&DATA.whatIf.games.length)){
     const b=nav.querySelector('button[data-tab="whatif"]'); if(b) b.remove();
