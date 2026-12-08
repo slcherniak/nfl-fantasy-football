@@ -301,3 +301,42 @@ def test_commissioner_moves_become_a_trade():
     assert sorted(zip(trade.team_key, trade.player_key)) == [("3", "bell"), ("6", "julio")]
     assert trade.timestamp.nunique() == 1 and trade.transaction_key.nunique() == 1
     assert list(out[out.move_type == "add"].player_key) == ["dak"]
+
+
+def test_season_table_exact(frames):
+    games, teams = frames
+    st = M.season_table(games, teams).set_index(["season", "mid"])
+    a = st.loc[(2024, "a")]
+    assert (a["wins"], a["losses"]) == (1, 1)
+    assert a["pa_pg"] == pytest.approx(105.0)                  # 90, 120
+    assert a["pa_rank"] == 1 and a["ap_rank"] == 1
+    assert a["expected"] == pytest.approx(1 + 2 / 3)
+    assert a["luck"] == pytest.approx(1 - (1 + 2 / 3))
+    assert (a["median_w"], a["robbed"]) == (2, 1)              # above median both weeks, lost wk2
+    assert (a["final_rank"], bool(a["made_playoffs"])) == (1, True)
+    assert st.loc[(2024, "b"), "robbed"] == 1                  # 90 > 85 median, lost
+    assert st.loc[(2025, "d"), "pa_pg"] == pytest.approx((75 + 130) / 2)
+
+
+def test_rivalries_exact(frames):
+    riv = {(r["a"], r["b"]): r for r in M.rivalries(frames[0])}
+    ab = riv[("b", "a")]
+    assert (ab["games"], ab["a_w"], ab["b_w"], ab["t"]) == (3, 2, 1, 0)
+    assert (ab["playoff_games"], ab["a_playoff_w"], ab["b_playoff_w"]) == (1, 1, 0)
+    assert ab["a_pts"] == pytest.approx(90 + 120 + 100) and ab["b_pts"] == pytest.approx(100 + 100 + 90)
+    assert ab["last"] == {"season": 2025, "week": 3, "winner": "b"}
+    ca = riv[("c", "a")]
+    assert (ca["a_w"], ca["b_w"], ca["a_playoff_w"], ca["b_playoff_w"]) == (2, 1, 0, 1)
+    bd = riv[("b", "d")]
+    assert (bd["games"], bd["a_w"], bd["b_w"], bd["t"]) == (2, 1, 0, 1)   # consolation 2024 wk3 excluded
+    cd = riv[("c", "d")]
+    assert (cd["a_w"], cd["b_w"]) == (1, 1)
+    order = [(r["a"], r["b"]) for r in M.rivalries(frames[0])]
+    assert order[:2] == [("b", "a"), ("c", "a")] and order[2:] == [("c", "d"), ("b", "d")]   # 3 games first; then 1-1 before 1-0-1
+
+
+def test_schedule_records(frames):
+    games, teams = frames
+    recs = {r["label"]: r for r in M.record_book(games, teams)}
+    assert (recs["Most points against"]["value"], recs["Most points against"]["mid"], recs["Most points against"]["season"]) == (105.0, "a", 2024)
+    assert (recs["Most robbed losses"]["value"], recs["Most robbed losses"]["mid"], recs["Most robbed losses"]["season"]) == (1, "a", 2024)

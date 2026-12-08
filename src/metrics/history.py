@@ -285,6 +285,20 @@ def record_book(games: pd.DataFrame, teams: pd.DataFrame) -> list[dict[str, Any]
     if not playoffs.empty:
         r = playoffs.sort_values(["pf", "season", "week"], ascending=[False, True, True]).iloc[0]
         add("Highest playoff score", r, r["pf"], f"vs {{{r['opp_mid']}}}")
+
+    # Schedule misery, completed seasons only.
+    if not reg.empty and not teams.empty:
+        st = season_table(games, teams)
+        st = st[st["season"].isin(teams["season"].unique())]
+        if not st.empty:
+            r = st.sort_values(["pa_pg", "season", "mid"], ascending=[False, True, True]).iloc[0]
+            recs.append({"label": "Most points against", "value": round(float(r["pa_pg"]), 2),
+                         "detail": f"per game, a full season · went {r['wins']}-{r['losses']}",
+                         "mid": r["mid"], "season": int(r["season"]), "week": None})
+            r = st.sort_values(["robbed", "season", "mid"], ascending=[False, True, True]).iloc[0]
+            recs.append({"label": "Most robbed losses", "value": int(r["robbed"]),
+                         "detail": "losses while scoring above the week's median",
+                         "mid": r["mid"], "season": int(r["season"]), "week": None})
     return recs
 
 
@@ -299,3 +313,62 @@ def season_luck(games: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame({"wins": wins, "expected": exp}).reset_index()
     out["luck"] = (out["wins"] - out["expected"]).round(9)   # exact ties sort by season
     return out.sort_values(["luck", "season"], ascending=[False, True]).reset_index(drop=True)
+
+
+def season_table(games: pd.DataFrame, teams: pd.DataFrame) -> pd.DataFrame:
+    """One row per manager-season (regular season): record, scoring and
+    points against per game, all-play % and its rank, expected wins and
+    luck, wins against the weekly median, robbed losses and the final finish.
+    (Expected wins doubles as "on an average schedule": averaging a team's
+    record over every other manager's schedule gives exactly its all-play
+    total, since each other team is faced once per week across them.)"""
+    reg = games[games["type"] == "regular"].copy()
+    med = reg.groupby(["season", "week"])["pf"].transform("median")
+    reg["above"] = reg["pf"] > med
+    reg["robbed"] = (reg["result"] == "L") & (reg["pf"] > med)
+    g = reg.groupby(["season", "mid"])
+    out = pd.DataFrame({
+        "wins": g["result"].apply(lambda s: int((s == "W").sum())),
+        "losses": g["result"].apply(lambda s: int((s == "L").sum())),
+        "ties": g["result"].apply(lambda s: int((s == "T").sum())),
+        "pf_pg": g["pf"].mean(), "pa_pg": g["pa"].mean(),
+        "median_w": g["above"].sum().astype(int), "robbed": g["robbed"].sum().astype(int),
+    })
+    ap = weekly_all_play(games).groupby(["season", "mid"])["ap_pct"]
+    out["ap_pct"] = ap.mean()
+    out["expected"] = ap.sum()
+    out["luck"] = (out["wins"] + 0.5 * out["ties"] - out["expected"]).round(9)
+    out = out.reset_index()
+    out["ap_rank"] = out.groupby("season")["ap_pct"].rank(ascending=False, method="min").astype(int)
+    out["pa_rank"] = out.groupby("season")["pa_pg"].rank(ascending=False, method="min").astype(int)
+    if not teams.empty:
+        t = teams.rename(columns={"manager_id": "mid"})[["season", "mid", "team", "final_rank", "made_playoffs", "num_teams"]]
+        out = out.merge(t, on=["season", "mid"], how="left")
+    return out
+
+
+def rivalries(games: pd.DataFrame, min_games: int = 1) -> list[dict[str, Any]]:
+    """Every pair of managers that has met, regular season + playoffs
+    (consolation excluded). `a` is the side with more wins (alphabetical on
+    a tie). Most-played first, then the closest."""
+    g = games[games["type"].isin(["regular", "playoff"])].dropna(subset=["mid", "opp_mid"])
+    g = g[g["mid"] < g["opp_mid"]]           # each game once
+    out = []
+    for (x, y), grp in g.groupby(["mid", "opp_mid"]):
+        if len(grp) < min_games:
+            continue
+        xw, yw = int((grp["result"] == "W").sum()), int((grp["result"] == "L").sum())
+        t = int((grp["result"] == "T").sum())
+        po = grp[grp["type"] == "playoff"]
+        last = grp.sort_values(["season", "week"]).iloc[-1]
+        lw = x if last["result"] == "W" else y if last["result"] == "L" else None
+        a, b = (x, y) if (xw, y) >= (yw, x) else (y, x)
+        aw, bw = (xw, yw) if a == x else (yw, xw)
+        apts = float(grp["pf"].sum() if a == x else grp["pa"].sum())
+        bpts = float(grp["pa"].sum() if a == x else grp["pf"].sum())
+        apo = int((po["result"] == ("W" if a == x else "L")).sum())
+        out.append({"a": a, "b": b, "games": len(grp), "a_w": aw, "b_w": bw, "t": t,
+                    "a_pts": round(apts, 2), "b_pts": round(bpts, 2),
+                    "playoff_games": len(po), "a_playoff_w": apo, "b_playoff_w": len(po) - apo,
+                    "last": {"season": int(last["season"]), "week": int(last["week"]), "winner": lw}})
+    return sorted(out, key=lambda r: (-r["games"], abs(r["a_w"] - r["b_w"]), r["a"], r["b"]))

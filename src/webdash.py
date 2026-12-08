@@ -947,6 +947,23 @@ def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = 
                        "pos": p["position"]} for p in sorted(picks, key=lambda p: p["overall"])],
         }
 
+    # Heartbreak: completed seasons where the scoring deserved far better.
+    stab = hist_metrics.season_table(games, tframe)
+    done = stab[stab["season"].isin(seasons)]
+    # Good teams only: top-4 scoring that season, and luck cost them 1.5+ wins.
+    hb = done[(done["ap_rank"] <= 4) & (done["luck"] <= -1.5)]
+    def hb_row(r):
+        return _round_map({"season": int(r.season), "mid": r.mid, "team": r.team, "wins": int(r.wins),
+                           "losses": int(r.losses), "ties": int(r.ties), "apPct": float(r.ap_pct),
+                           "apRank": int(r.ap_rank), "expected": float(r.expected), "luck": float(r.luck),
+                           "paPg": float(r.pa_pg), "paRank": int(r.pa_rank), "medianW": int(r.median_w),
+                           "robbed": int(r.robbed),
+                           "finish": int(r.final_rank), "playoffs": bool(r.made_playoffs), "n": int(r.num_teams)}, 3)
+    heartbreak = [hb_row(r) for r in hb.sort_values(["luck", "season"]).head(8).itertuples()]
+    worst_by_season = {int(s): hb_row(g.sort_values("luck").iloc[0:1].itertuples().__next__())
+                       for s, g in hb.groupby("season")}
+    rivals = [r for r in hist_metrics.rivalries(games) if r["games"] >= 4]
+
     luck_seasons = hist_metrics.season_luck(games)
     luck_rows = lambda df: [{"season": int(r.season), "mid": r.mid, "wins": float(r.wins),
                              "expected": round(float(r.expected), 2), "luck": round(float(r.luck), 2)}
@@ -964,6 +981,10 @@ def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = 
                 for row in detail[y]["standings"]:
                     row["eff"] = d["eff"].get(row["mid"])
                     row["bench"] = d["bench"].get(row["mid"])
+        for y, d in detail.items():
+            w = worst_by_season.get(int(y))
+            if w:
+                d["heartbreak"] = w
         for m in managers:
             e = deep["eff"].get(m["mid"])
             m["eff"], m["benchPg"] = (e["eff"], e["benchPg"]) if e else (None, None)
@@ -972,6 +993,8 @@ def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = 
     return {
         "seasons": seasons,
         "detail": detail,
+        "heartbreak": heartbreak,
+        "rivalries": rivals,
         "luckiest": luck_rows(luck_seasons.head(6)),
         "unluckiest": luck_rows(luck_seasons.sort_values(["luck", "season"]).head(6)),
         "deep": deep,

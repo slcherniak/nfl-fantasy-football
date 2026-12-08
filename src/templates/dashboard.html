@@ -79,6 +79,8 @@ section{margin-top:40px}
 .tcard .sd{padding:6px 0;border-top:1px solid var(--grid)} .tcard .sd:first-of-type{border-top:0}
 .tcard .sd .top{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .tcard .sd .pl{font-size:12.5px;color:var(--ink-2)}
+.riv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.story.Heartbreak{border-left-color:var(--t6)}
 .stories{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
 .story{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;border-left-width:4px}
 .story .tg{font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--muted)}
@@ -413,6 +415,12 @@ html{-webkit-text-size-adjust:100%}
   </div>
 </section>
 
+<section data-tab="history" class="hist-all" id="heartbreakSec">
+  <div class="sec-head"><h2>What Could Have Been</h2></div>
+  <p class="sec-sub">Teams that scored like contenders and got buried by the schedule: top-4 in all-play that season, at least 1.5 wins short of what their points earned.</p>
+  <div class="stories" id="heartbreak"></div>
+</section>
+
 <section data-tab="history" class="hist-all" id="histTradesSec">
   <div class="sec-head"><h2>Trades of Record</h2></div>
   <p class="sec-sub" id="tradesSub">The most lopsided deals ever made, graded by replaying every remaining week with and without the trade (optimal lineups both ways).</p>
@@ -438,6 +446,17 @@ html{-webkit-text-size-adjust:100%}
   <div class="duo">
     <div><div class="chart-card"><div class="scrollwrap"><svg id="effAll"></svg></div></div></div>
     <div><h3 class="sub-h">Worst benching jobs ever</h3><div id="benchWeeks" class="lst"></div></div>
+  </div>
+</section>
+
+<section data-tab="history" class="hist-all" id="rivalrySec">
+  <div class="sec-head"><h2>Rivalries</h2></div>
+  <p class="sec-sub">Every regular-season and playoff meeting since 2015 (consolation games excluded).</p>
+  <div class="riv-grid">
+    <div><h3 class="sub-h">Most played</h3><div id="rivPlayed" class="lst"></div></div>
+    <div><h3 class="sub-h">Most one-sided</h3><div id="rivLopsided" class="lst"></div></div>
+    <div><h3 class="sub-h">Dead even</h3><div id="rivEven" class="lst"></div></div>
+    <div><h3 class="sub-h">Playoff rivalries</h3><div id="rivPlayoff" class="lst"></div></div>
   </div>
 </section>
 
@@ -1557,8 +1576,8 @@ scatter("rangeQuad", DATA.rangeQuad, {
       <div class="hd">${fill(x.head)}</div><div class="bd">${fill(x.body)}</div></div>`;
     document.getElementById("stories").innerHTML=(DP.stories||[]).map(scard).join("");
     window.__histSeasonExtras=(D)=>{
-      const ss=document.getElementById("seasonStoriesSec"); ss.hidden=!(D.stories&&D.stories.length);
-      document.getElementById("seasonStories").innerHTML=(D.stories||[]).map(scard).join("");
+      const ss=document.getElementById("seasonStoriesSec"); ss.hidden=!((D.stories&&D.stories.length)||D.heartbreak);
+      document.getElementById("seasonStories").innerHTML=(D.heartbreak&&window.__hbCard?window.__hbCard(D.heartbreak):"")+(D.stories||[]).map(scard).join("");
       const trs=document.getElementById("seasonTradesSec"), mv=document.getElementById("seasonMovesSec");
       trs.hidden=!(D.trades&&D.trades.length); mv.hidden=!((D.pickups&&D.pickups.length)||(D.steals&&D.steals.length));
       document.getElementById("seasonTrades").innerHTML=(D.trades||[]).map(tcard).join("");
@@ -1567,6 +1586,35 @@ scatter("rangeQuad", DATA.rangeQuad, {
       document.getElementById("seasonSteals").innerHTML=[...(D.steals||[]),...(D.busts||[])].map(prow).join("");
     };
   }
+
+
+  /* ---- what could have been + rivalries ---- */
+  const ord=n=>n+(["th","st","nd","rd"][(n%100-20)%10]||["th","st","nd","rd"][n%100]||"th");
+  const hbCard=h=>{
+    const rec=`${h.wins}-${h.losses}${h.ties?"-"+h.ties:""}`, games=h.wins+h.losses+h.ties;
+    const pa=h.paRank===1?" — most in the league":h.paRank<=3?` — ${ord(h.paRank)}-most in the league`:"";
+    return `<div class="story Heartbreak"><div class="tg">Heartbreak · ${h.season}</div>
+      <div class="hd">${dot(h.mid)}${mname(h.mid)}'s ${esc(h.team)} scored like the #${h.apRank} team and went ${rec}</div>
+      <div class="bd">All-play ${h.apPct.toFixed(3).replace(/^0/,"")}: an average schedule gives ${f1(h.expected)} wins, ${f1(-h.luck)} more than they got.
+      Beat the weekly median ${h.medianW} of ${games} weeks and lost ${h.robbed} of those anyway.
+      Faced ${f1(h.paPg)} points a week${pa}. ${h.playoffs?`Still made the playoffs and finished ${ord(h.finish)}.`:`Missed the playoffs; finished ${ord(h.finish)} of ${h.n}.`}</div></div>`; };
+  document.getElementById("heartbreak").innerHTML=(HI.heartbreak||[]).map(hbCard).join("");
+  if(!(HI.heartbreak||[]).length){ const e=document.getElementById("heartbreakSec"); if(e) e.remove(); }
+  window.__hbCard=hbCard;
+
+  const R=HI.rivalries||[];
+  const rivItem=r=>{
+    const lead=r.a_w===r.b_w?`even at ${r.a_w}-${r.b_w}${r.t?"-"+r.t:""}`:`${mname(r.a)} leads ${r.a_w}-${r.b_w}${r.t?"-"+r.t:""}`;
+    const po=r.playoff_games?` · playoffs ${r.a_playoff_w}-${r.b_playoff_w}`:"";
+    const last=r.last.winner?`last: ${r.last.season} wk ${r.last.week}, ${mname(r.last.winner)}`:`last: ${r.last.season} wk ${r.last.week}, tie`;
+    return item(`${dot(r.a)}${mname(r.a)} <span style="color:var(--muted)">vs</span> ${dot(r.b)}${mname(r.b)}`,
+      `${r.games}`, `${lead}${po} · points ${Math.round(r.a_pts).toLocaleString()}–${Math.round(r.b_pts).toLocaleString()} · ${last}`); };
+  const pct=r=>(r.a_w+0.5*r.t)/r.games;
+  document.getElementById("rivPlayed").innerHTML=R.slice(0,6).map(rivItem).join("");
+  document.getElementById("rivLopsided").innerHTML=R.filter(r=>r.games>=10).sort((x,y)=>pct(y)-pct(x)||y.games-x.games).slice(0,5).map(rivItem).join("");
+  document.getElementById("rivEven").innerHTML=R.filter(r=>r.games>=10&&Math.abs(r.a_w-r.b_w)<=1).sort((x,y)=>y.games-x.games).slice(0,5).map(rivItem).join("");
+  document.getElementById("rivPlayoff").innerHTML=R.filter(r=>r.playoff_games>=2).sort((x,y)=>y.playoff_games-x.playoff_games||y.games-x.games).slice(0,5).map(rivItem).join("");
+  if(!R.length){ const e=document.getElementById("rivalrySec"); if(e) e.remove(); }
 
   /* ---- selector: All time + each season ---- */
   const bar=document.getElementById("histBar"), wrapEl=document.querySelector(".wrap");
