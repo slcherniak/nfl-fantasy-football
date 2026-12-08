@@ -52,6 +52,23 @@ section{margin-top:40px}
 .sec-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:4px}
 .sec-sub{color:var(--ink-2);font-size:14.5px;margin:0 0 14px;max-width:68ch}
 .cardgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:22px 0 6px}
+.hist-bar{display:flex;gap:6px;overflow-x:auto;margin:18px 0 4px;padding-bottom:4px;scrollbar-width:thin}
+.hist-bar button{flex:0 0 auto;font:600 14px var(--display);letter-spacing:.06em;text-transform:uppercase;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer}
+.hist-bar button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.wrap[data-hview="all"] .hist-season,.wrap[data-hview="season"] .hist-all{display:none!important}
+.bracket{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.round{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.round h3{margin:0 0 6px;font:700 15px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.game{padding:6px 0;border-top:1px solid var(--grid);font-size:13.5px}
+.game:first-of-type{border-top:0}
+.game .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.game .ln{display:flex;justify-content:space-between;gap:8px}
+.game .ln.win{font-weight:700} .game .ln span:last-child{font-variant-numeric:tabular-nums}
+.game.title{background:color-mix(in srgb,var(--gold) 14%,transparent);border-radius:6px;padding:6px 8px;margin:2px -8px}
+.h2h-pick{margin:4px 4px 10px;font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.h2h-row{display:grid;grid-template-columns:1fr auto 70px;gap:8px;align-items:center;padding:5px 4px;border-top:1px solid var(--grid);font-size:13.5px}
+.h2h-row .bar{height:8px;border-radius:4px;background:var(--heat1);position:relative;overflow:hidden}
+.h2h-row .bar i{position:absolute;inset:0 auto 0 0;background:var(--accent)}
 .champs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
 .champ{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
 .champ .yr{font-family:var(--display);font-weight:700;font-size:15px;letter-spacing:.08em;color:var(--muted)}
@@ -168,7 +185,7 @@ html{-webkit-text-size-adjust:100%}
   /* Standings: rank is the row order anyway; drop the # column and pin the
      team column so the stats can scroll under it. */
   #standings th:first-child,#standings td:first-child{display:none}
-  #allTime th:first-child,#allTime td:first-child{
+  #allTime th:first-child,#allTime td:first-child,#seasonTable th:nth-child(2),#seasonTable td:nth-child(2){
     position:sticky;left:0;z-index:2;background:var(--surface);
     max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:2px 0 0 var(--grid)}
   #standings th:nth-child(2),#standings td:nth-child(2){
@@ -180,7 +197,7 @@ html{-webkit-text-size-adjust:100%}
 </head>
 <body>
 
-<div class="wrap">
+<div class="wrap" data-hview="all">
 <header class="masthead">
   <span class="eyebrow">Man Camp &middot; 2026 Season</span>
   <h1>The Film Room</h1>
@@ -335,35 +352,64 @@ html{-webkit-text-size-adjust:100%}
   <div class="heat-legend" aria-hidden="true"><span>losing record</span><i style="background:var(--heat0)"></i><i style="background:var(--heat1)"></i><i style="background:var(--heat2)"></i><i style="background:var(--heat3)"></i><i style="background:var(--heat4)"></i><i style="background:var(--heat5)"></i><i style="background:var(--heat6)"></i><span>winning record</span></div></div>
 </section>
 
-<section data-tab="history" id="histChamps">
+<div data-tab="history" class="hist-bar" id="histBar" role="tablist" aria-label="Season"></div>
+
+<section data-tab="history" class="hist-all" id="histChamps">
   <div class="sec-head"><h2>Hall of Champions</h2></div>
   <p class="sec-sub" id="histSpan"></p>
   <div class="champs" id="champWall"></div>
 </section>
 
-<section data-tab="history">
+<section data-tab="history" class="hist-all">
   <div class="sec-head"><h2>All-Time Standings</h2></div>
   <p class="sec-sub">Every season, by manager — team names change, people don't. Record, scoring, all-play and luck are regular season only and include this season so far; finishes and titles count completed seasons.</p>
   <div class="tablewrap"><table id="allTime"></table></div>
 </section>
 
-<section data-tab="history">
+<section data-tab="history" class="hist-all">
   <div class="sec-head"><h2>Finish by Season</h2></div>
   <p class="sec-sub">Final place each year. Gold, silver and bronze for the podium; tinted cells made the playoffs; red is last place.</p>
   <div class="chart-card"><div class="scrollwrap"><svg id="finishGrid"></svg></div></div>
 </section>
 
-<section data-tab="history">
+<section data-tab="history" class="hist-all">
   <div class="sec-head"><h2>Head-to-Head, All Time</h2></div>
-  <p class="sec-sub">Row manager's record against each column manager in every regular-season and playoff meeting (consolation games excluded). Current managers only.</p>
-  <div class="chart-card"><div class="scrollwrap"><svg id="h2hGrid"></svg></div>
+  <p class="sec-sub">Row manager's record against each column manager in every regular-season and playoff meeting (consolation games excluded). Former managers included.</p>
+  <div class="chart-card"><div class="scrollwrap"><svg id="h2hGrid"></svg></div><div id="h2hPhone"></div>
   <div class="heat-legend" aria-hidden="true"><span>losing record</span><i style="background:var(--heat0)"></i><i style="background:var(--heat1)"></i><i style="background:var(--heat2)"></i><i style="background:var(--heat3)"></i><i style="background:var(--heat4)"></i><i style="background:var(--heat5)"></i><i style="background:var(--heat6)"></i><span>winning record</span></div></div>
 </section>
 
-<section data-tab="history">
+<section data-tab="history" class="hist-all">
   <div class="sec-head"><h2>The Record Book</h2></div>
   <p class="sec-sub">All-time marks across every season Yahoo still shows, this season included. Consolation games don't count.</p>
   <div class="records" id="recordBook"></div>
+</section>
+
+<section data-tab="history" class="hist-season">
+  <div class="sec-head"><h2 id="seasonTitle"></h2></div>
+  <p class="sec-sub" id="seasonSub"></p>
+  <div class="champs" id="seasonHead"></div>
+</section>
+
+<section data-tab="history" class="hist-season">
+  <div class="sec-head"><h2>Final Standings</h2></div>
+  <p class="sec-sub">Final place after the playoffs. Record and points are regular season; all-play and luck as on the Pulse tab.</p>
+  <div class="tablewrap"><table id="seasonTable"></table></div>
+</section>
+
+<section data-tab="history" class="hist-season">
+  <div class="sec-head"><h2>Playoff Bracket</h2></div>
+  <div class="bracket" id="seasonBracket"></div>
+</section>
+
+<section data-tab="history" class="hist-season">
+  <div class="sec-head"><h2>Season Records</h2></div>
+  <div class="records" id="seasonRecords"></div>
+</section>
+
+<section data-tab="history" class="hist-season">
+  <div class="sec-head"><h2>First Round of the Draft</h2></div>
+  <div class="tablewrap"><table id="seasonDraft"></table></div>
 </section>
 
 <footer id="foot"></footer>
@@ -1195,6 +1241,7 @@ scatter("rangeQuad", DATA.rangeQuad, {
   const dot=mid=>`<span class="tag-cur" style="background:${mcol(mid)}"></span>`;
   const fill=t=>esc(t).replace(/\{([0-9a-f]{10})\}/g,(_,m)=>mname(m));
   const yrs=HI.seasons;
+  const cut=(t,n)=>{const a=Array.from(String(t));return a.length>n?a.slice(0,n-1).join("")+"…":String(t);};
   const teamIn=(mid,season)=>{ const f=(HI.finish[mid]||{})[season]; if(f) return f.team;
     return season===HI.liveSeason&&curKey[mid]?nm(curKey[mid]):""; };
   document.getElementById("histSpan").textContent =
@@ -1250,7 +1297,7 @@ scatter("rangeQuad", DATA.rangeQuad, {
     rows.forEach((m,j)=>{
       const y=M.t+j*rh;
       S("text",{x:M.l-8,y:y+rh/2+4,"text-anchor":"end",class:"pt-lbl",css:FIT?"font-size:11px":"font-size:12.5px",
-        text:(NM[m.mid]||"?").slice(0,FIT?10:20)},svg);
+        text:cut(NM[m.mid]||"?",FIT?10:20)},svg);
       yrs.forEach((yr,i)=>{
         const f=(HI.finish[m.mid]||{})[yr];
         const fillc=!f?"transparent":f.rank===1?"var(--gold)":f.rank===2?"var(--silver)":f.rank===3?"var(--bronze)"
@@ -1268,18 +1315,30 @@ scatter("rangeQuad", DATA.rangeQuad, {
   /* head-to-head grid: current managers */
   (function(){
     const svg=document.getElementById("h2hGrid");
-    const order=HI.h2h.order.filter(mid=>curKey[mid]);
+    const order=[...HI.h2h.order.filter(mid=>curKey[mid]),...HI.h2h.order.filter(mid=>!curKey[mid])];
     const n=order.length; if(n<2) return;
-    const defW=150+n*50, W=fitW(svg,defW), FIT=W<defW;
+    const defW=150+n*46, W=fitW(svg,defW), FIT=W<defW;
+    if(W<620){
+      /* phone: pick a manager, list their record against everyone */
+      svg.closest(".scrollwrap").hidden=true;
+      const box=document.getElementById("h2hPhone");
+      box.innerHTML=`<select class="h2h-pick" aria-label="Manager">${order.map(m=>`<option value="${m}">${mname(m)}</option>`).join("")}</select><div class="h2h-list"></div>`;
+      const sel=box.querySelector("select"), list=box.querySelector(".h2h-list");
+      const draw=()=>{ const a=sel.value;
+        const rows=order.filter(b=>b!==a&&(HI.h2h.cells[a]||{})[b]).map(b=>{const c=HI.h2h.cells[a][b],t=c.w+c.l+c.t;return {b,c,p:(c.w+0.5*c.t)/t};})
+          .sort((x,y)=>y.p-x.p);
+        list.innerHTML=rows.map(r=>`<div class="h2h-row"><span>${dot(r.b)}${mname(r.b)}</span><b>${r.c.w}-${r.c.l}${r.c.t?"-"+r.c.t:""}</b><span class="bar"><i style="width:${Math.round(r.p*100)}%"></i></span></div>`).join(""); };
+      sel.onchange=draw; draw(); return;
+    }
     const M={l:FIT?70:150,t:30,r:4,b:6}, cell=(W-M.l-M.r)/n, rh=FIT?26:28, H=M.t+n*rh+M.b;
     svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
     const bin=p=>p>=0.8?6:p>=0.65?5:p>0.55?4:p>=0.45?3:p>0.35?2:p>0.2?1:0;
     order.forEach((mid,i)=>S("text",{x:M.l+i*cell+cell/2,y:M.t-10,"text-anchor":"middle",class:"axis-t",
-      css:`font-size:${FIT?9.5:11}px`,text:(NM[mid]||"?").slice(0,FIT?3:6)},svg));
+      css:`font-size:${FIT?9.5:11}px`,text:cut(NM[mid]||"?",FIT?3:6)},svg));
     order.forEach((a,j)=>{
       const y=M.t+j*rh;
       S("text",{x:M.l-8,y:y+rh/2+4,"text-anchor":"end",class:"pt-lbl",css:FIT?"font-size:11px":"font-size:12.5px",
-        text:(NM[a]||"?").slice(0,FIT?9:20)},svg);
+        text:cut(NM[a]||"?",FIT?9:20)},svg);
       order.forEach((b,i)=>{
         if(a===b){ S("rect",{x:M.l+i*cell+1,y:y+1,width:cell-2,height:rh-2,rx:3,fill:"var(--grid)"},svg); return; }
         const c=(HI.h2h.cells[a]||{})[b];
@@ -1294,16 +1353,67 @@ scatter("rangeQuad", DATA.rangeQuad, {
     });
   })();
 
-  /* record book */
-  document.getElementById("recordBook").innerHTML=HI.records.map(r=>{
-    const isScore=!/streak/i.test(r.label);
+  /* record cards, shared by all-time and single-season views */
+  const recCard=r=>{
     const val=/streak/i.test(r.label)?r.value:r.value.toFixed(2);
     const when=r.week?`Week ${r.week}, ${r.season}`:`${r.season}`;
     const tm=teamIn(r.mid,r.season);
     return `<div class="rec"><div class="lbl">${esc(r.label)}</div><div class="num">${val}</div>
       <div class="who">${dot(r.mid)}${mname(r.mid)}${tm?` · <span style="color:var(--muted)">${esc(tm)}</span>`:""}</div>
-      <div class="sub">${when} · ${fill(r.detail)}</div></div>`;
-  }).join("");
+      <div class="sub">${when} · ${fill(r.detail)}</div></div>`; };
+
+  /* ---- single season view ---- */
+  function showSeason(y){
+    const D=HI.detail[y]; if(!D) return;
+    const sm=HI.summary.find(x=>String(x.season)===String(y));
+    document.getElementById("seasonTitle").textContent=`${y} Season`;
+    const champ=sm&&sm.champion;
+    document.getElementById("seasonSub").textContent=champ
+      ?`${NM[champ.mid]||"?"} won it all with ${champ.team} (${champ.record} in the regular season).`:"";
+    const card=(lbl,w,extra)=>w?`<div class="champ"><div class="yr">${lbl}</div><div class="who">${dot(w.mid)}${mname(w.mid)}</div><div class="tm">${esc(w.team)}${extra?" · "+extra:""}</div></div>`:"";
+    document.getElementById("seasonHead").innerHTML=sm?
+      card("Champion",sm.champion,sm.final_score?`won the final ${sm.final_score[0].toFixed(2)}–${sm.final_score[1].toFixed(2)}`:sm.champion.record)+
+      card("Runner-up",sm.runner_up,sm.runner_up.record)+card("Third",sm.third,sm.third&&sm.third.record)+
+      card("Best record",sm.best_record,sm.best_record.record)+card("Most points",sm.points_leader,f1(sm.points_leader.pf)+" pts")+
+      card("Last place",sm.last,sm.last.record):"";
+    const t=document.getElementById("seasonTable");
+    t.innerHTML=`<thead><tr><th>#</th><th class="l">Team</th><th>Record</th><th>PF</th><th>PA</th><th>All-Play</th><th>Luck</th><th title="Weekly top scores">Wk highs</th><th>Moves</th></tr></thead><tbody>`+
+      D.standings.map(r=>{const lk=r.luck>0.05?"pos":r.luck<-0.05?"neg":"";
+        const medal=r.rank===1?"🏆 ":"";
+        return `<tr${r.playoffs?"":` style="color:var(--ink-2)"`}><td>${r.rank}${r.playoffs?"*":""}</td>
+        <td class="l">${dot(r.mid)}${medal}${esc(r.team)}<div style="font-size:12px;color:var(--muted)">${mname(r.mid)}</div></td>
+        <td>${r.record}</td><td>${f1(r.pf)}</td><td>${f1(r.pa)}</td>
+        <td>${r.apPct==null?"—":r.apPct.toFixed(3).replace(/^0/,"")}</td>
+        <td class="${lk}">${r.luck==null?"—":(r.luck>0?"+":"")+f1(r.luck)}</td>
+        <td>${r.highs?(Number.isInteger(r.highs)?r.highs:r.highs.toFixed(1)):"—"}</td><td>${r.moves??"—"}</td></tr>`;}).join("")+`</tbody>`;
+    const teamOf={}; D.standings.forEach(r=>teamOf[r.mid]=r.team);
+    document.getElementById("seasonBracket").innerHTML=D.bracket.map(rd=>`<div class="round"><h3>${rd.label} · Wk ${rd.week}</h3>`+
+      rd.games.map(g=>`<div class="game${g.title?" title":""}"><div class="k">${g.kind}</div>
+        <div class="ln win"><span>${dot(g.w)}${mname(g.w)}</span><span>${g.wp.toFixed(2)}</span></div>
+        <div class="ln"><span>${dot(g.l)}${mname(g.l)}</span><span>${g.lp.toFixed(2)}</span></div></div>`).join("")+`</div>`).join("");
+    document.getElementById("seasonRecords").innerHTML=D.records.map(recCard).join("");
+    const dr=document.getElementById("seasonDraft");
+    dr.innerHTML=D.draft.length?`<thead><tr><th>Pick</th><th class="l">Player</th><th class="l">Drafted by</th></tr></thead><tbody>`+
+      D.draft.map(p=>`<tr><td>${p.pick}</td><td class="l">${esc(p.player)}${p.pos?` <span style="color:var(--muted)">${p.pos}</span>`:""}</td><td class="l">${p.mid?dot(p.mid)+mname(p.mid):"—"}${p.mid&&teamOf[p.mid]?` <span style="color:var(--muted)">· ${esc(teamOf[p.mid])}</span>`:""}</td></tr>`).join("")+`</tbody>`
+      :`<tbody><tr><td>Draft results not available for this season.</td></tr></tbody>`;
+  }
+
+  /* ---- selector: All time + each season ---- */
+  const bar=document.getElementById("histBar"), wrapEl=document.querySelector(".wrap");
+  bar.innerHTML=`<button role="tab" data-y="all">All time</button>`+[...yrs].reverse().map(y=>`<button role="tab" data-y="${y}">${y}</button>`).join("");
+  function pick(y, push){
+    const all=y==="all"||!HI.detail[y]; if(all) y="all";
+    wrapEl.dataset.hview=all?"all":"season";
+    if(!all) showSeason(y);
+    bar.querySelectorAll("button").forEach(b=>{const on=b.dataset.y===String(y);b.classList.toggle("on",on);b.setAttribute("aria-selected",on?"true":"false");});
+    if(push){ try{ history.replaceState(null,"","#history"+(all?"":"/"+y)); }catch(e){} }
+  }
+  bar.querySelectorAll("button").forEach(b=>b.onclick=()=>pick(b.dataset.y,true));
+  const hm=(location.hash||"").match(/^#history\/(\d{4})$/);
+  pick(hm?hm[1]:"all",false);
+
+  /* record book */
+  document.getElementById("recordBook").innerHTML=HI.records.map(recCard).join("");
 })();
 
 /* ---- tabs ----
@@ -1323,6 +1433,7 @@ scatter("rangeQuad", DATA.rangeQuad, {
   const baseHidden=new Map();
   for(const el of wrap.children) baseHidden.set(el, el.hidden);
   function setTab(t){
+    const sub=(t||"").split("/")[1]; t=(t||"").split("/")[0];
     if(!TABS.includes(t)) t="pulse";
     for(const el of wrap.children){
       const tab=el.dataset?el.dataset.tab:null;
@@ -1333,7 +1444,7 @@ scatter("rangeQuad", DATA.rangeQuad, {
       const on=b.dataset.tab===t;
       b.classList.toggle("on",on); b.setAttribute("aria-selected",on?"true":"false");
     });
-    try{ history.replaceState(null,"", t==="pulse"?location.pathname+location.search:"#"+t); }catch(e){}
+    try{ history.replaceState(null,"", t==="pulse"?location.pathname+location.search:"#"+t+(sub&&t==="history"?"/"+sub:"")); }catch(e){}
     window.scrollTo(0,0);
   }
   nav.querySelectorAll("button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));

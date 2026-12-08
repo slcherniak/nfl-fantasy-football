@@ -52,6 +52,12 @@ def manager_id_for(profile_slug: str | None, display_name: str) -> str:
     return hashlib.sha1(basis.encode()).hexdigest()[:10]
 
 
+def display_name(raw: str) -> str:
+    """Yahoo display name without the commissioner tag ('' if hidden)."""
+    name = _ROLE_SUFFIX.sub(" ", raw or "").strip()
+    return "" if not name or name.startswith("--") else name
+
+
 def clean_manager_name(raw: str) -> str:
     """'Aaron Commissioner' -> 'Aaron'; 'owen' -> 'Owen';
     'Nico De Ruiter' -> 'Nico D.' (first name + last initial only)."""
@@ -95,7 +101,15 @@ def parse_managers(soup: BeautifulSoup, league_id: str) -> dict[str, dict[str, s
         prof = cell.select_one("a[href*='/profile/']") if cell else None
         slug = re.search(r"/profile/([^/?#]+)", prof["href"]).group(1) if prof else None
         name = clean_manager_name(raw)
-        out[key] = {"team": team, "manager": name, "manager_id": manager_id_for(slug, name)}
+        if slug is None:
+            # Hidden profile: no way to follow this person across seasons, so
+            # keep them distinct per league slot and label them by team.
+            name = team if name == "Unknown" else name
+            out[key] = {"team": team, "manager": name,
+                        "manager_id": manager_id_for(None, f"{league_id}:{key}:{name}")}
+            continue
+        out[key] = {"team": team, "manager": name, "full_name": display_name(raw),
+                    "manager_id": manager_id_for(slug, name)}
     return out
 
 
@@ -184,6 +198,10 @@ def fetch_season(year: int, league_id: str, cookies: str | None = None) -> dict[
         )
         if not rows or all(r["points_for"] is None for r in rows):
             break
+        # Past the last week, Yahoo quietly serves the final week again.
+        sig = sorted((r["team_key"], r["opp_key"], r["points_for"]) for r in rows)
+        if games and sig == sorted((g["team_key"], g["opp_key"], g["pf"]) for g in games if g["week"] == week - 1):
+            break
         for r in rows:
             if week <= reg_weeks:
                 kind = "regular"
@@ -215,6 +233,21 @@ def fetch_season(year: int, league_id: str, cookies: str | None = None) -> dict[
             "games": games, "draft": draft}
 
 
+def drop_repeated_weeks(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop any week whose games repeat the previous week exactly (Yahoo
+    serves the final week again for week numbers past the season)."""
+    by_week: dict[int, list[dict[str, Any]]] = {}
+    for g in games:
+        by_week.setdefault(g["week"], []).append(g)
+    keep, prev = [], None
+    for week in sorted(by_week):
+        sig = sorted((g["team_key"], g["opp_key"], g["pf"]) for g in by_week[week])
+        if sig != prev:
+            keep.extend(by_week[week])
+        prev = sig
+    return keep
+
+
 def load_history(path: Path = HISTORY_PATH) -> dict[str, Any]:
     if path.exists():
         return json.loads(path.read_text())
@@ -228,6 +261,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--league-name", default="Man Camp")
     parser.add_argument("--refresh", type=int, nargs="*", default=[], help="re-pull these seasons")
     parser.add_argument("--out", default=str(HISTORY_PATH))
+    parser.add_argument("--managers-only", action="store_true",
+                        help="re-read each stored season's /teams page (names, ids) without re-pulling games")
     args = parser.parse_args(argv)
     load_dotenv(Path(".env"))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -235,9 +270,18 @@ def main(argv: list[str] | None = None) -> None:
     out = Path(args.out)
     hist = load_history(out)
     this_year = datetime.date.today().year if datetime.date.today().month >= 8 else datetime.date.today().year - 1
-    found = discover_seasons(args.league_name, range(FIRST_YEAR, this_year + 1))
-    logger.info("Seasons visible to this account: %s", found)
+    found = {} if args.managers_only else discover_seasons(args.league_name, range(FIRST_YEAR, this_year + 1))
+    logger.info("Seasons visible to this account: %s", found or "(skipped)")
 
+    if args.managers_only:
+        for year, data in hist["seasons"].items():
+            m = parse_managers(SeasonScraper(int(year), data["league_id"]).get("/teams"), data["league_id"])
+            for t in data["teams"]:
+                if t["team_key"] in m:
+                    t.update(manager=m[t["team_key"]]["manager"], manager_id=m[t["team_key"]]["manager_id"],
+                             full_name=m[t["team_key"]].get("full_name", ""))
+            data["games"] = drop_repeated_weeks(data["games"])
+        found = {}
     for year, lid in sorted(found.items()):
         if year == this_year:
             continue  # the live season comes from the main tables

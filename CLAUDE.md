@@ -65,6 +65,8 @@ idempotent and doubles as the Thursday stat-correction refresh.
 | `src/charts.py` | native Sheets chart specs for the Charts tab (validated palette) |
 | `src/publish.py` | batched value writes; only touches tabs listed in config |
 | `src/main.py` | orchestrator: fetch → compute → publish; `--backfill`, `--week N`, `--skip-*` |
+| `src/history.py` | past seasons (2017+) via per-year My Leagues → `data/history.json` (committed; only missing seasons fetched; no emails stored) |
+| `src/metrics/history.py` | all-time manager table, podiums, head-to-head, record book (keyed by hashed manager id, not team) |
 | `tests/` | exact-value metric tests on a hand-computed 4-team fixture |
 
 ## Metric definitions (implemented exactly — don't improvise)

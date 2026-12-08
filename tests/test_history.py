@@ -175,6 +175,16 @@ def test_parse_managers_keeps_no_email():
     assert "@" not in repr(m)
 
 
+def test_hidden_managers_stay_distinct():
+    html = """<table><tbody>
+    <tr><td><a href="/2017/f1/5/1">Team One</a></td><td class="user-id">--hidden--</td></tr>
+    <tr><td><a href="/2017/f1/5/2">Team Two</a></td><td class="user-id">--hidden--</td></tr>
+    </tbody></table>"""
+    m = H.parse_managers(BeautifulSoup(html, "lxml"), "5")
+    assert m["1"]["manager"] == "Team One" and m["2"]["manager"] == "Team Two"
+    assert m["1"]["manager_id"] != m["2"]["manager_id"]
+
+
 def test_parse_final_standings():
     rows = H.parse_final_standings(BeautifulSoup(STANDINGS_HTML, "lxml"), "551131")
     assert rows[0] == {"team_key": "6", "final_rank": 1, "made_playoffs": True, "wins": 7, "losses": 7,
@@ -193,3 +203,11 @@ def test_parse_season_leagues():
                                        ("Sam Co-Commissioner", "Sam"), ("--hidden--", "Unknown")])
 def test_clean_manager_name(raw, clean):
     assert H.clean_manager_name(raw) == clean
+
+
+def test_drop_repeated_weeks():
+    games = g(15, "1", "2", 100, 90, "playoff") + g(16, "1", "2", 110, 80, "playoff") \
+        + g(17, "1", "2", 110, 80, "playoff")
+    kept = H.drop_repeated_weeks(games)
+    assert sorted({x["week"] for x in kept}) == [15, 16]
+    assert len(kept) == 4
