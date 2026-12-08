@@ -165,9 +165,17 @@ class SeasonScraper(scrape.YahooScraper):
 
     def get(self, path: str) -> BeautifulSoup:
         url = f"{HOST}/{self.year}/f1/{self.league_id}{path}"
+        login_retries = 2
         for attempt in range(BLOCK_RETRIES + 1):
             response = self.session.get(url, timeout=30)
             if "login.yahoo.com" in response.url:
+                # Yahoo occasionally bounces a still-valid session to the
+                # login page once; only give up if it keeps happening.
+                if login_retries:
+                    login_retries -= 1
+                    logger.warning("login redirect on %s; retrying in 60s", path)
+                    time.sleep(60)
+                    continue
                 raise scrape.CookiesExpiredError("Yahoo redirected to the login page — refresh YAHOO_COOKIES.")
             # Yahoo answers 999 "Request denied" when it rate-limits; wait it
             # out instead of parsing the denial page as an empty roster.
@@ -380,7 +388,11 @@ def main(argv: list[str] | None = None) -> None:
         for year, data in hist["seasons"].items():
             if only and int(year) not in only:
                 continue
-            m = parse_managers(SeasonScraper(int(year), data["league_id"], cookies).get("/teams"), data["league_id"])
+            try:
+                m = parse_managers(SeasonScraper(int(year), data["league_id"], cookies).get("/teams"), data["league_id"])
+            except PermissionError as exc:   # another login's season (e.g. 2015-16)
+                logger.info("skipping %s managers: %s", year, exc)
+                continue
             for t in data["teams"]:
                 if t["team_key"] in m:
                     t.update(manager=m[t["team_key"]]["manager"], manager_id=m[t["team_key"]]["manager_id"],
