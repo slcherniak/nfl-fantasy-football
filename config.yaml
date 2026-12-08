@@ -88,7 +88,8 @@ history:
     "5bd72f3f3e": "4f66b59d6c"   # Sam / Tom Deflatey (2015-16, older Yahoo login) is Sam C.
     "d1722fc14d": "655e8d08d2"   # The Hooook (2015) is Henry
     "96c16088e9": "655e8d08d2"   # The Hooook (2016) is Henry
-    "f4a2ec5bc1": "a96819aa2a"   # Adrian BeatHerSon 2016 = 2015 (hidden profile both years)
+    "f4a2ec5bc1": "ccba984708"   # Adrian BeatHerSon (2016, hidden profile) is Nicolas
+    "a96819aa2a": "ccba984708"   # Adrian BeatHerSon (2015, hidden profile) is Nicolas
   manager_names:
     "655e8d08d2": Henry          # The Hooook* (2017)
     # "4f66b59d6c": ""   # Yahoo: Sam C. · 2017–2025 · now Redraft
