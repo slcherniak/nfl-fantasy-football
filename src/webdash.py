@@ -489,6 +489,10 @@ def transaction_report(
 
         adds = txns[txns.move_type == "add"].sort_values("timestamp")
         adds = adds.drop_duplicates(subset=["team_key", "player_key"], keep="first")
+        # An "add" of a player the team already rostered the week before is a
+        # commissioner fix (e.g. an undone trade), not a pickup.
+        held = set(zip(rosters.week, rosters.team_key, rosters.player_key))
+        adds = adds[[(int(a.week) - 1, a.team_key, a.player_key) not in held for a in adds.itertuples()]]
         graded = []
         for a in adds.itertuples():
             started, rostered, n_starts = points_since(a.player_key, a.team_key, int(a.week))
@@ -634,13 +638,48 @@ def _past_season_frames(players: dict, known_elig: dict[str, str], hist_elig: di
     return r
 
 
+def commissioner_trades(txns: pd.DataFrame, rosters: pd.DataFrame) -> pd.DataFrame:
+    """Old seasons log commissioner-processed trades as plain "add" rows.
+    An add of a player who sat on another team's roster the week before,
+    with no drop by that team in between, is a team-to-team move: re-tag it
+    as a trade-in, grouped into one trade per pair of teams per week. Adds
+    of a player the team already held are no-ops and are removed."""
+    if txns.empty:
+        return txns
+    holder = {(int(w), str(pk)): str(tk) for w, tk, pk in zip(rosters.week, rosters.team_key, rosters.player_key)}
+    drops = txns[txns.move_type == "drop"]
+    dropped_by = {(str(r.team_key), str(r.player_key)) for r in drops.itertuples()}
+    out, moves = [], []
+    for r in txns.itertuples(index=False):
+        row = r._asdict()
+        if r.move_type == "add":
+            prev = holder.get((int(r.week) - 1, str(r.player_key)))
+            if prev == str(r.team_key):
+                continue                                   # already his
+            if prev is not None and (prev, str(r.player_key)) not in dropped_by:
+                moves.append({**row, "from_team": prev})   # straight team-to-team
+                continue
+        out.append(row)
+    if moves:
+        m = pd.DataFrame(moves).drop_duplicates(subset=["team_key", "player_key"], keep="last")
+        m["pair"] = [frozenset((a, b)) for a, b in zip(m.team_key.astype(str), m.from_team)]
+        for (week, pair), g in m.groupby(["week", "pair"]):
+            ts = int(g.timestamp.min())
+            for r in g.itertuples(index=False):
+                row = {k: getattr(r, k) for k in txns.columns}
+                row.update(move_type="trade-in", type="trade", timestamp=ts,
+                           transaction_key=f"commish-{week}-{'-'.join(sorted(pair))}")
+                out.append(row)
+    return pd.DataFrame(out, columns=txns.columns)
+
+
 def history_deep(hist: dict, seasons: list[int], flex_cfg: dict, non_start: list[str],
                  known_elig: dict[str, str], live: dict | None) -> dict:
     """Trades, pickups, lineup efficiency and draft grades for every past
     season that has lineup data, plus the live season's trades/pickups.
     Everything is keyed by manager id so it reads across seasons."""
     per_season: dict[str, dict] = {}
-    all_trades, all_pickups, eff_rows, bench_weeks, picks_all = [], [], [], [], []
+    all_trades, all_pickups, eff_rows, bench_weeks, picks_all, all_stories = [], [], [], [], [], []
 
     loaded = {y: load_players(y) for y in seasons}
     hist_elig: dict[str, set] = {}
@@ -668,6 +707,7 @@ def history_deep(hist: dict, seasons: list[int], flex_cfg: dict, non_start: list
         if not txns.empty:
             txns["team_key"] = txns["team_key"].astype(str)
             txns["player_key"] = txns["player_key"].astype(str)
+            txns = commissioner_trades(txns, rosters)
         last = int(rosters["week"].max())
         tdata, _ = transaction_report(rosters, txns, mups, last, set(non_start), slots, flex_cfg) \
             if not txns.empty else ({"pickups": [], "trades": []}, None)
@@ -721,7 +761,41 @@ def history_deep(hist: dict, seasons: list[int], flex_cfg: dict, non_start: list
                      "overall": int(r.overall), "draftRank": int(r.draft_rank), "finishRank": int(r.finish_rank),
                      "value": round(float(r.value), 1)} for r in df.itertuples()]
 
+        # "Remember when" moments: name placeholders {mid} are filled in the page.
+        drafted = set(draft["player_name"]) if not draft.empty else set()
+        stories = []
+        for g in pickups[:3]:
+            if g["started"] < 60:
+                continue
+            how = "off waivers" if g["faab"] is None else f"for ${g['faab']} FAAB"
+            und = " (undrafted)" if g["player"] not in drafted else ""
+            stories.append({"season": y, "kind": "Boom", "mid": g["mid"], "mag": g["started"],
+                            "head": f"{{{g['mid']}}} grabbed {g['player']}{und} {how} in week {g['week']}",
+                            "body": f"{g['started']:.0f} points in the starting lineup the rest of the way."})
+        for r in (busts.head(2).itertuples() if not busts.empty else []):
+            stories.append({"season": y, "kind": "Bust", "mid": key_mid.get(str(r.team_key)), "mag": -r.value,
+                            "head": f"{{{key_mid.get(str(r.team_key))}}} spent pick #{int(r.overall)} on {r.player_name}",
+                            "body": f"Drafted as the {r.position}{int(r.draft_rank)}, finished {r.position}{int(r.finish_rank)}: "
+                                    f"{abs(r.value):.0f} points short of the slot."})
+        for r in (steals.head(2).itertuples() if not steals.empty else []):
+            stories.append({"season": y, "kind": "Steal", "mid": key_mid.get(str(r.team_key)), "mag": r.value,
+                            "head": f"{{{key_mid.get(str(r.team_key))}}} found {r.player_name} in round {int(r.round)}",
+                            "body": f"Taken as the {r.position}{int(r.draft_rank)}, finished {r.position}{int(r.finish_rank)}: "
+                                    f"+{r.value:.0f} over the slot."})
+        for t in sorted(trades, key=lambda t: min(sd["swing"] for sd in t["sides"]))[:2]:
+            win = max(t["sides"], key=lambda sd: sd["swing"]); lose = min(t["sides"], key=lambda sd: sd["swing"])
+            if win["swing"] < 40:
+                continue
+            got = " + ".join(p["name"] for p in win["players"]) or "nothing"
+            gave = " + ".join(p["name"] for p in lose["players"]) or "nothing"
+            stories.append({"season": y, "kind": "Heist", "mid": win["mid"], "mag": win["swing"] - lose["swing"],
+                            "head": f"Week {t['week']}: {{{win['mid']}}} got {got} from {{{lose['mid']}}} for {gave}",
+                            "body": f"Replayed both ways, it was worth {win['swing']:+.0f} points to {{{win['mid']}}} "
+                                    f"and {lose['swing']:+.0f} to {{{lose['mid']}}}."})
+        all_stories.extend(stories)
+
         per_season[str(y)] = {
+            "stories": stories,
             "trades": sorted(trades, key=lambda t: -t["impact"])[:6],
             "pickups": pickups[:5],
             "eff": {m: round(float(v.actual_points / v.optimal_points), 4) for m, v in team_eff.iterrows() if v.optimal_points},
@@ -757,7 +831,12 @@ def history_deep(hist: dict, seasons: list[int], flex_cfg: dict, non_start: list
         steals, busts = conv(st), conv(bu)
 
     worst = sorted(all_trades, key=lambda t: min(sd["swing"] for sd in t["sides"]))[:8]
+    # All-time "remember when": the biggest few of each kind, oldest first.
+    picks = []
+    for kind, n in (("Boom", 5), ("Heist", 4), ("Bust", 4), ("Steal", 3)):
+        picks += sorted([x for x in all_stories if x["kind"] == kind], key=lambda x: -x["mag"])[:n]
     return {
+        "stories": sorted(picks, key=lambda x: (x["season"], x["kind"])),
         "perSeason": per_season,
         "trades": sorted(all_trades, key=lambda t: -t["impact"])[:10],
         "worstTrades": worst,
@@ -881,7 +960,7 @@ def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = 
         deep = history_deep(hist, seasons, deep_ctx["flex"], deep_ctx["non_start"], deep_ctx["known_elig"], live)
         for y, d in deep["perSeason"].items():
             if y in detail:
-                detail[y].update({k: d[k] for k in ("trades", "pickups", "steals", "busts")})
+                detail[y].update({k: d[k] for k in ("trades", "pickups", "steals", "busts", "stories")})
                 for row in detail[y]["standings"]:
                     row["eff"] = d["eff"].get(row["mid"])
                     row["bench"] = d["bench"].get(row["mid"])

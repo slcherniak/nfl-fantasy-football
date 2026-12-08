@@ -147,19 +147,38 @@ def parse_final_standings(soup: BeautifulSoup, league_id: str) -> list[dict[str,
 # Fetch
 # --------------------------------------------------------------------------
 
+BLOCK_WAIT_SECONDS = 600     # Yahoo 999 blocks usually lift within ~10-30 min
+BLOCK_RETRIES = 8
+HISTORY_PAGE_SLEEP = 2.5     # slower than the weekly run: this pulls ~2,000 pages
+
+
+class RateLimitedError(RuntimeError):
+    pass
+
+
 class SeasonScraper(scrape.YahooScraper):
     """YahooScraper pointed at /<year>/f1/<id> instead of /f1/<id>."""
 
     def __init__(self, year: int, league_id: str, cookies: str | None = None):
-        super().__init__(league_id, cookies)
+        super().__init__(league_id, cookies, sleep=HISTORY_PAGE_SLEEP)
         self.year = year
 
     def get(self, path: str) -> BeautifulSoup:
         url = f"{HOST}/{self.year}/f1/{self.league_id}{path}"
-        response = self.session.get(url, timeout=30)
-        if "login.yahoo.com" in response.url:
-            raise scrape.CookiesExpiredError("Yahoo redirected to the login page — refresh YAHOO_COOKIES.")
-        response.raise_for_status()
+        for attempt in range(BLOCK_RETRIES + 1):
+            response = self.session.get(url, timeout=30)
+            if "login.yahoo.com" in response.url:
+                raise scrape.CookiesExpiredError("Yahoo redirected to the login page — refresh YAHOO_COOKIES.")
+            # Yahoo answers 999 "Request denied" when it rate-limits; wait it
+            # out instead of parsing the denial page as an empty roster.
+            if response.status_code == 999 or "Request denied" in response.text[:200]:
+                if attempt == BLOCK_RETRIES:
+                    raise RateLimitedError(f"Yahoo is still rate-limiting after {BLOCK_RETRIES} waits")
+                logger.warning("Yahoo rate limit (999) on %s; waiting %ds", path, BLOCK_WAIT_SECONDS)
+                time.sleep(BLOCK_WAIT_SECONDS)
+                continue
+            response.raise_for_status()
+            break
         time.sleep(self.sleep)
         soup = BeautifulSoup(response.text, "lxml")
         if "not allowed to view this page" in soup.get_text(" ", strip=True):
@@ -282,7 +301,10 @@ def fetch_season_players(year: int, data: dict[str, Any], cookies: str | None = 
     rosters = []
     for week in weeks:
         for t in data["teams"]:
-            for r in scrape.parse_roster(s.get(f"/{t['team_key']}?week={week}"), t["team_key"], week):
+            rows = scrape.parse_roster(s.get(f"/{t['team_key']}?week={week}"), t["team_key"], week)
+            if not rows:
+                raise RuntimeError(f"{year} week {week} team {t['team_key']}: empty lineup page — not saving")
+            for r in rows:
                 rosters.append([week, t["team_key"], r["player_key"], r["player_name"], r["slot"], r["points"]])
         logger.info("%s week %d: %d roster rows so far", year, week, len(rosters))
     txns, seen = [], set()
@@ -301,9 +323,23 @@ def fetch_season_players(year: int, data: dict[str, Any], cookies: str | None = 
             "rosters": rosters, "transactions": txns}
 
 
+def players_complete(players: dict[str, Any], season_data: dict[str, Any]) -> bool:
+    """Every team has a lineup every week, and transactions were read."""
+    have = {(r[0], str(r[1])) for r in players.get("rosters", [])}
+    weeks = {g["week"] for g in season_data["games"]}
+    need = {(w, str(t["team_key"])) for w in weeks for t in season_data["teams"]}
+    return need <= have and bool(players.get("transactions"))
+
+
 def load_players(season: int, folder: Path = PLAYERS_DIR) -> dict[str, Any] | None:
+    """A season's lineup data, or None if missing or incomplete."""
     f = folder / f"players_{season}.json"
-    return json.loads(f.read_text()) if f.exists() else None
+    if not f.exists():
+        return None
+    players = json.loads(f.read_text())
+    hist = load_history()
+    data = hist.get("seasons", {}).get(str(season))
+    return players if data is None or players_complete(players, data) else None
 
 
 def load_history(path: Path = HISTORY_PATH) -> dict[str, Any]:
@@ -367,7 +403,7 @@ def main(argv: list[str] | None = None) -> None:
         PLAYERS_DIR.mkdir(parents=True, exist_ok=True)
         for year, data in sorted(hist["seasons"].items()):
             f = PLAYERS_DIR / f"players_{year}.json"
-            if f.exists() and int(year) not in args.refresh:
+            if f.exists() and int(year) not in args.refresh and players_complete(json.loads(f.read_text()), data):
                 continue
             f.write_text(json.dumps(fetch_season_players(int(year), data), separators=(",", ":"), ensure_ascii=False))
             logger.info("Wrote %s", f)

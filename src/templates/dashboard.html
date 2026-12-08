@@ -79,6 +79,13 @@ section{margin-top:40px}
 .tcard .sd{padding:6px 0;border-top:1px solid var(--grid)} .tcard .sd:first-of-type{border-top:0}
 .tcard .sd .top{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .tcard .sd .pl{font-size:12.5px;color:var(--ink-2)}
+.stories{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.story{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;border-left-width:4px}
+.story .tg{font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--muted)}
+.story .hd{font-family:var(--display);font-weight:700;font-size:19px;line-height:1.15;margin:3px 0 4px}
+.story .bd{font-size:13px;color:var(--ink-2)}
+.story.Boom{border-left-color:var(--good)} .story.Steal{border-left-color:var(--accent)}
+.story.Bust{border-left-color:var(--bad)} .story.Heist{border-left-color:var(--gold)}
 .champs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
 .champ{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
 .champ .yr{font-family:var(--display);font-weight:700;font-size:15px;letter-spacing:.08em;color:var(--muted)}
@@ -370,6 +377,12 @@ html{-webkit-text-size-adjust:100%}
   <div class="champs" id="champWall"></div>
 </section>
 
+<section data-tab="history" class="hist-all" id="rememberSec">
+  <div class="sec-head"><h2>Remember When…</h2></div>
+  <p class="sec-sub">The pickups that made seasons, the picks that sank them, and the trades people still bring up.</p>
+  <div class="stories" id="stories"></div>
+</section>
+
 <section data-tab="history" class="hist-all">
   <div class="sec-head"><h2>All-Time Standings</h2></div>
   <p class="sec-sub">Every season, by manager — team names change, people don't. Record, scoring, all-play and luck are regular season only and include this season so far; finishes and titles count completed seasons.</p>
@@ -437,6 +450,11 @@ html{-webkit-text-size-adjust:100%}
   <div class="sec-head"><h2 id="seasonTitle"></h2></div>
   <p class="sec-sub" id="seasonSub"></p>
   <div class="champs" id="seasonHead"></div>
+</section>
+
+<section data-tab="history" class="hist-season" id="seasonStoriesSec">
+  <div class="sec-head"><h2>Remember When…</h2></div>
+  <div class="stories" id="seasonStories"></div>
 </section>
 
 <section data-tab="history" class="hist-season">
@@ -1492,7 +1510,7 @@ scatter("rangeQuad", DATA.rangeQuad, {
   }
   hbars("luckAll",[...HI.managers].sort((a,b)=>b.luck-a.luck),r=>r.luck,v=>(v>0?"+":"")+f1(v)+" wins",0);
 
-  if(!DP||!DP.covered.length){ ["histTradesSec","histPickupsSec","histDraftSec","histEffSec","seasonTradesSec","seasonMovesSec"].forEach(i=>{const e=document.getElementById(i); if(e) e.remove();}); }
+  if(!DP||!DP.covered.length){ ["rememberSec","seasonStoriesSec","histTradesSec","histPickupsSec","histDraftSec","histEffSec","seasonTradesSec","seasonMovesSec"].forEach(i=>{const e=document.getElementById(i); if(e) e.remove();}); }
   else {
     const cov=DP.covered; if(cov.length) document.getElementById("tradesSub").textContent+=` Seasons with player data: ${cov[0]}–${cov[cov.length-1]}${HI.liveSeason?" and "+HI.liveSeason:""}.`;
     const tcard=t=>{ const sides=[...t.sides].sort((a,b)=>b.swing-a.swing);
@@ -1511,7 +1529,12 @@ scatter("rangeQuad", DATA.rangeQuad, {
     hbars("effAll",HI.managers.filter(m=>m.eff!=null).sort((a,b)=>b.eff-a.eff),r=>r.eff*100,v=>f1(v)+"%",null);
     document.getElementById("benchWeeks").innerHTML=DP.benchWeeks.map(b=>item(`${dot(b.mid)}${mname(b.mid)} · ${b.season} wk ${b.week}`,
       f1(b.bench),`left on the bench · started ${f1(b.actual)} · ${esc(teamIn(b.mid,b.season))}`)).join("");
+    const scard=x=>`<div class="story ${x.kind}"><div class="tg">${x.kind} · ${x.season}</div>
+      <div class="hd">${fill(x.head)}</div><div class="bd">${fill(x.body)}</div></div>`;
+    document.getElementById("stories").innerHTML=(DP.stories||[]).map(scard).join("");
     window.__histSeasonExtras=(D)=>{
+      const ss=document.getElementById("seasonStoriesSec"); ss.hidden=!(D.stories&&D.stories.length);
+      document.getElementById("seasonStories").innerHTML=(D.stories||[]).map(scard).join("");
       const trs=document.getElementById("seasonTradesSec"), mv=document.getElementById("seasonMovesSec");
       trs.hidden=!(D.trades&&D.trades.length); mv.hidden=!((D.pickups&&D.pickups.length)||(D.steals&&D.steals.length));
       document.getElementById("seasonTrades").innerHTML=(D.trades||[]).map(tcard).join("");
