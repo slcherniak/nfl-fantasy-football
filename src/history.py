@@ -380,7 +380,11 @@ def main(argv: list[str] | None = None) -> None:
         for year, data in hist["seasons"].items():
             if only and int(year) not in only:
                 continue
-            m = parse_managers(SeasonScraper(int(year), data["league_id"], cookies).get("/teams"), data["league_id"])
+            try:
+                m = parse_managers(SeasonScraper(int(year), data["league_id"], cookies).get("/teams"), data["league_id"])
+            except PermissionError as exc:   # another login's season (e.g. 2015-16)
+                logger.info("skipping %s managers: %s", year, exc)
+                continue
             for t in data["teams"]:
                 if t["team_key"] in m:
                     t.update(manager=m[t["team_key"]]["manager"], manager_id=m[t["team_key"]]["manager_id"],
