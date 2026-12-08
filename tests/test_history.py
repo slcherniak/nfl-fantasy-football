@@ -278,3 +278,26 @@ def test_past_lineups_get_eligibility_from_slots():
     assert r.loc[(1, "p2"), "eligible_positions"] == "WR"      # unknown flex starter -> fills the flex
     assert r.loc[(1, "p3"), "eligible_positions"] == "TE"      # from the live season
     assert r.loc[(1, "p4"), "eligible_positions"] == ""        # unknown and benched: can't be placed
+
+
+def test_commissioner_moves_become_a_trade():
+    from src.webdash import commissioner_trades
+    rosters = pd.DataFrame([
+        {"week": 3, "team_key": "6", "player_key": "bell"}, {"week": 3, "team_key": "3", "player_key": "julio"},
+        {"week": 3, "team_key": "2", "player_key": "dak"},
+    ])
+    tx = pd.DataFrame([
+        # team 6 "re-adds" Bell it already held: no-op
+        {"transaction_key": "k1", "player_key": "bell", "type": "add/drop", "week": 4, "timestamp": 100, "team_key": "6", "player_name": "Bell", "move_type": "add", "faab_spent": None},
+        # the swap, split across two days
+        {"transaction_key": "k2", "player_key": "julio", "type": "add/drop", "week": 4, "timestamp": 50, "team_key": "6", "player_name": "Julio", "move_type": "add", "faab_spent": None},
+        {"transaction_key": "k3", "player_key": "bell", "type": "add/drop", "week": 4, "timestamp": 120, "team_key": "3", "player_name": "Bell", "move_type": "add", "faab_spent": None},
+        # a real waiver pickup: team 2 dropped Dak first
+        {"transaction_key": "k4", "player_key": "dak", "type": "add/drop", "week": 4, "timestamp": 90, "team_key": "2", "player_name": "Dak", "move_type": "drop", "faab_spent": None},
+        {"transaction_key": "k5", "player_key": "dak", "type": "add/drop", "week": 4, "timestamp": 95, "team_key": "3", "player_name": "Dak", "move_type": "add", "faab_spent": None},
+    ])
+    out = commissioner_trades(tx, rosters)
+    trade = out[out.move_type == "trade-in"]
+    assert sorted(zip(trade.team_key, trade.player_key)) == [("3", "bell"), ("6", "julio")]
+    assert trade.timestamp.nunique() == 1 and trade.transaction_key.nunique() == 1
+    assert list(out[out.move_type == "add"].player_key) == ["dak"]
