@@ -82,6 +82,7 @@ history:
   # A merge that would give someone two teams in one season is refused.
   manager_aliases:
     "b002de2b54": "34097277c1"   # Grid - Ironborn (2018) is Theo
+    "21ebe5d822": "9c367f382e"   # Demaryius Targaryen (2017) is Charles
   manager_names:
     "655e8d08d2": Henry          # The Hooook* (2017)
     # "4f66b59d6c": ""   # Yahoo: Sam C. · 2017–2025 · now Redraft
@@ -91,12 +92,11 @@ history:
     # "37a02c8e67": ""   # Yahoo: Liam · 2017–2025 · now Sewered by AmonraGate
     # "e566e6e5ae": ""   # Yahoo: Philip D. · 2017–2025 · now Hiawatha’s Return
     # "cba77261c2": ""   # Yahoo: Nico D. · 2017–2025 · now Camp Gator
-    # "9c367f382e": ""   # Yahoo: Charles · 2018–2025 · now Wayne Enterprises®
+    # "9c367f382e": ""   # Yahoo: Charles · 2017–2025 (2017 as Demaryius Targaryen) · now Wayne Enterprises®
     # "cdbe33ce3d": ""   # Yahoo: Owen · 2020–2025 · now Johnny 🎱’s Student Atholetes
     # "6344479913": ""   # Yahoo: Dylan · 2020–2025 · now The Backdoor Bandits
     # "34097277c1": ""   # Yahoo: Theo · 2024–2025 · now New Henry
     # "f62129247d": ""   # Yahoo: Connor · 2025 · now Barry Mcockiner
-    # "21ebe5d822": ""   # Yahoo: Demaryius Targaryen🔥 · 2017 (hidden profile; not Nico D., who had Marshawn Lynched that year)
     # "3af3c4ebd5": ""   # Yahoo: Nicholas · 2017–2019 · last **Johnny Eightball**
     # "ccba984708": ""   # Yahoo: Nicolas · 2017–2024 · last Y! rankings + projections lord
     # "e7fba9ba45": ""   # Yahoo: Cole · 2017–2023 · last The Infirmary
