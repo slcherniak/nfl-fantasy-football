@@ -355,6 +355,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--league-name", default="Man Camp")
     parser.add_argument("--refresh", type=int, nargs="*", default=[], help="re-pull these seasons")
     parser.add_argument("--out", default=str(HISTORY_PATH))
+    parser.add_argument("--cookies-file", help="read Yahoo cookies from this file (e.g. an older login that "
+                        "played seasons the main account can't see) instead of YAHOO_COOKIES")
+    parser.add_argument("--years", type=int, nargs="*", help="only these seasons")
     parser.add_argument("--players", action="store_true",
                         help="also pull weekly lineups + transactions for stored seasons missing them")
     parser.add_argument("--managers-only", action="store_true",
@@ -365,13 +368,19 @@ def main(argv: list[str] | None = None) -> None:
 
     out = Path(args.out)
     hist = load_history(out)
+    cookies = Path(args.cookies_file).read_text().strip() if args.cookies_file else None
+    only = set(args.years or [])
     this_year = datetime.date.today().year if datetime.date.today().month >= 8 else datetime.date.today().year - 1
-    found = {} if args.managers_only else discover_seasons(args.league_name, range(FIRST_YEAR, this_year + 1))
+    years = range(min(only), max(only) + 1) if only else range(FIRST_YEAR, this_year + 1)
+    found = {} if args.managers_only else discover_seasons(args.league_name, years, cookies)
+    found = {y: lid for y, lid in found.items() if not only or y in only}
     logger.info("Seasons visible to this account: %s", found or "(skipped)")
 
     if args.managers_only:
         for year, data in hist["seasons"].items():
-            m = parse_managers(SeasonScraper(int(year), data["league_id"]).get("/teams"), data["league_id"])
+            if only and int(year) not in only:
+                continue
+            m = parse_managers(SeasonScraper(int(year), data["league_id"], cookies).get("/teams"), data["league_id"])
             for t in data["teams"]:
                 if t["team_key"] in m:
                     t.update(manager=m[t["team_key"]]["manager"], manager_id=m[t["team_key"]]["manager_id"],
@@ -384,7 +393,7 @@ def main(argv: list[str] | None = None) -> None:
         if str(year) in hist["seasons"] and year not in args.refresh:
             continue
         try:
-            hist["seasons"][str(year)] = fetch_season(year, lid)
+            hist["seasons"][str(year)] = fetch_season(year, lid, cookies)
         except PermissionError as exc:
             logger.warning("%s", exc)
         out.write_text(json.dumps(hist, indent=1, ensure_ascii=False))
@@ -392,7 +401,7 @@ def main(argv: list[str] | None = None) -> None:
     # Current season: team -> manager map so live games join the history.
     # The live league isn't on the per-year page; it's the configured one.
     live_id = found.get(this_year) or os.environ.get("LEAGUE_ID")
-    if live_id:
+    if live_id and not only:
         cur = scrape.YahooScraper(live_id)
         hist["current"] = {"season": this_year, "league_id": live_id,
                            "teams": parse_managers(cur.get("/teams"), live_id)}
@@ -402,10 +411,12 @@ def main(argv: list[str] | None = None) -> None:
     if args.players:
         PLAYERS_DIR.mkdir(parents=True, exist_ok=True)
         for year, data in sorted(hist["seasons"].items()):
+            if only and int(year) not in only:
+                continue
             f = PLAYERS_DIR / f"players_{year}.json"
             if f.exists() and int(year) not in args.refresh and players_complete(json.loads(f.read_text()), data):
                 continue
-            f.write_text(json.dumps(fetch_season_players(int(year), data), separators=(",", ":"), ensure_ascii=False))
+            f.write_text(json.dumps(fetch_season_players(int(year), data, cookies), separators=(",", ":"), ensure_ascii=False))
             logger.info("Wrote %s", f)
 
 
