@@ -404,7 +404,8 @@ html{-webkit-text-size-adjust:100%}
 
 <section data-tab="history" class="hist-all">
   <div class="sec-head"><h2>Luck, All Time</h2></div>
-  <p class="sec-sub">Regular-season wins minus the wins their scoring earned (all-play). Right of center, the schedule has carried them; left, they've been robbed — for a decade.</p>
+  <p class="sec-sub">Every manager, every regular season: how often their weekly score beat the field (expected win %) against how often they actually won. Above the diagonal the schedule has carried them; below it, they've been robbed — for a decade. Faded dots are former managers.</p>
+  <div class="chart-card" style="margin-bottom:14px"><div class="scrollwrap"><svg id="luckQuadAll"></svg></div></div>
   <div class="duo">
     <div><div class="chart-card"><div class="scrollwrap"><svg id="luckAll"></svg></div></div></div>
     <div><h3 class="sub-h">Luckiest seasons</h3><div id="luckiest" class="lst"></div>
@@ -656,7 +657,8 @@ function scatter(id, pts, opt){
     return {lx,ly,anchor,box:{x:bx-1,y:ly-11,w:w+2,h:LH}};
   }
   const CANDS=[[11,4,"start"],[-11,4,"end"],[0,-13,"middle"],[0,21,"middle"],
-               [11,-10,"start"],[11,18,"start"],[-11,-10,"end"],[-11,18,"end"]];
+               [11,-10,"start"],[11,18,"start"],[-11,-10,"end"],[-11,18,"end"],
+               [8,-24,"start"],[-8,-24,"end"],[8,32,"start"],[-8,32,"end"],[0,-27,"middle"],[0,35,"middle"]];
   const labeled=[];
   const textOf=opt.labelOf||(p=>short(p.key));
   const wants=opt.labelIf||(()=>true);
@@ -675,10 +677,18 @@ function scatter(id, pts, opt){
   }
   ruler.remove();
   for(const p of pts){
-    const c=S("circle",{cx:X(p.x),cy:Y(p.y),r:6.5,css:`fill:${cv(p.key)}`,stroke:"var(--surface)","stroke-width":2},svg);
+    const c=S("circle",{cx:X(p.x),cy:Y(p.y),r:6.5,css:`fill:${opt.colorOf?opt.colorOf(p):cv(p.key)}`,stroke:"var(--surface)","stroke-width":2},svg);
     hover(c, `<b>${opt.titleOf?opt.titleOf(p):nm(p.key)}</b><br>${opt.xLabel}: ${opt.xFmt(p.x)}<br>${opt.yLabel}: ${opt.yFmt(p.y)}${opt.extra?opt.extra(p):""}`);
   }
-  for(const l of labeled) S("text",{x:l.lx,y:l.ly,"text-anchor":l.anchor,class:"pt-lbl",text:textOf(l.p)},svg);
+  for(const l of labeled){
+    const px=X(l.p.x), py=Y(l.p.y);
+    if(Math.abs(l.ly-py)>=20){   /* far-placed label: tie it back to its dot */
+      const ty=l.ly<py?l.ly+3:l.ly-12;
+      S("line",{x1:px,y1:py+(l.ly<py?-7:7),x2:l.box.x+(l.anchor==="end"?l.box.w-4:l.anchor==="middle"?l.box.w/2:4),y2:ty,
+        stroke:"var(--muted)","stroke-width":1},svg);
+    }
+    S("text",{x:l.lx,y:l.ly,"text-anchor":l.anchor,class:"pt-lbl",text:textOf(l.p)},svg);
+  }
 }
 
 const luckMax=Math.max(...DATA.luckQuad.flatMap(p=>[p.x,p.y]));
@@ -1509,6 +1519,20 @@ scatter("rangeQuad", DATA.rangeQuad, {
     });
   }
   hbars("luckAll",[...HI.managers].sort((a,b)=>b.luck-a.luck),r=>r.luck,v=>(v>0?"+":"")+f1(v)+" wins",0);
+  (function(){
+    const pts=HI.managers.map(m=>({x:m.apPct,y:m.winPct,key:null,m}));
+    const lo=Math.min(...pts.flatMap(p=>[p.x,p.y])), hi=Math.max(...pts.flatMap(p=>[p.x,p.y]));
+    const pc=v=>Math.round(v*100)+"%";
+    scatter("luckQuadAll", pts, {
+      xLabel:"Expected win % (all-play)", yLabel:"Actual win %", xFmt:pc, yFmt:pc, square:true, diag:true,
+      xDomain:[lo,hi], yDomain:[lo,hi], medianX:false,
+      quadLabels:{tl:"Riding luck", tr:"Earning it", bl:"Just rebuilding", br:"Getting robbed"},
+      colorOf:p=>curKey[p.m.mid]?mcol(p.m.mid):"var(--muted)",
+      labelOf:p=>cut(NM[p.m.mid]||"?",14),
+      titleOf:p=>`${mname(p.m.mid)} · ${p.m.seasons} season${p.m.seasons>1?"s":""}`,
+      extra:p=>`<br>Record ${p.m.record} · luck ${(p.m.luck>0?"+":"")+f1(p.m.luck)} wins`
+    });
+  })();
 
   if(!DP||!DP.covered.length){ ["rememberSec","seasonStoriesSec","histTradesSec","histPickupsSec","histDraftSec","histEffSec","seasonTradesSec","seasonMovesSec"].forEach(i=>{const e=document.getElementById(i); if(e) e.remove();}); }
   else {
