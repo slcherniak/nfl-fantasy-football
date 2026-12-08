@@ -26,6 +26,8 @@ from src import load
 from src.config import Settings
 from src.metrics import all_play, awards, efficiency, fun, luck, power_rankings, volatility
 from src.metrics import draft as draft_grades
+from src.metrics import history as hist_metrics
+from src.history import HISTORY_PATH, load_history
 from src.simulate import simulate_playoff_odds
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
@@ -582,6 +584,116 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
         "txns": txn_data,
         "tiles": tiles,
         "weeklyPrize": round(weekly_prize),
+        "history": build_history(matchups, settings.raw.get("history")),
+    }
+
+
+def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = HISTORY_PATH) -> dict | None:
+    """All-time payload for the History tab: past seasons from
+    data/history.json plus this season's completed regular-season games.
+    cfg = config.yaml `history`: manager_names (id -> display name) and
+    manager_aliases (id -> id it is the same person as)."""
+    cfg = cfg or {}
+    name_overrides = cfg.get("manager_names")
+    hist = load_history(path)
+    if not hist.get("seasons"):
+        return None
+    hist, refused = hist_metrics.apply_aliases(hist, cfg.get("manager_aliases"))
+    for mid in refused:
+        print(f"warning: history alias {mid} refused - both ids have a team in the same season")
+    live = matchups[(matchups["is_playoffs"] == 0) & (matchups["is_complete"] == 1)] if not matchups.empty else None
+    games = hist_metrics.games_frame(hist, live)
+    tframe = hist_metrics.teams_frame(hist)
+    names = hist_metrics.manager_names(hist)
+    names.update({k: v for k, v in (name_overrides or {}).items() if v})
+    cur = hist.get("current") or {}
+    current_mids = {t["manager_id"]: k for k, t in (cur.get("teams") or {}).items()}
+
+    table = hist_metrics.manager_table(games, tframe)
+    managers = []
+    for r in table.itertuples():
+        managers.append(_round_map({
+            "mid": r.mid, "name": names.get(r.mid, "?"), "teamKey": current_mids.get(r.mid),
+            "seasons": int(r.seasons), "titles": int(r.titles), "finals": int(r.finals),
+            "playoffs": int(r.playoffs), "completed": int(r.completed),
+            "record": f"{r.wins}-{r.losses}" + (f"-{r.ties}" if r.ties else ""),
+            "winPct": float(r.win_pct), "ppg": float(r.ppg), "apPct": float(r.ap_pct),
+            "luck": float(r.luck), "avgFinish": None if pd.isna(r.avg_finish) else float(r.avg_finish),
+            "bestFinish": None if pd.isna(r.best_finish) else int(r.best_finish),
+            "lastPlace": int(r.last_place), "weeklyHighs": float(r.weekly_highs),
+        }, 3))
+
+    seasons = sorted(int(s) for s in hist["seasons"])
+    finish = {m["mid"]: {} for m in managers}
+    for t in tframe.itertuples():
+        finish.setdefault(t.manager_id, {})[str(t.season)] = {
+            "rank": int(t.final_rank), "team": t.team, "playoffs": bool(t.made_playoffs),
+            "record": f"{t.wins}-{t.losses}" + (f"-{t.ties}" if t.ties else ""), "n": int(t.num_teams)}
+
+    h2h = hist_metrics.head_to_head(games)
+    order = [m["mid"] for m in managers]
+    cells = {a: {b: h2h.get((a, b)) for b in order if b != a and h2h.get((a, b))} for a in order}
+
+    # Per-season detail for the year selector.
+    detail = {}
+    for season in seasons:
+        sg = games[games["season"] == season]
+        st = tframe[tframe["season"] == season]
+        stab = hist_metrics.manager_table(sg, st).set_index("mid")
+        rows = []
+        for t in st.sort_values("final_rank").itertuples():
+            m = stab.loc[t.manager_id] if t.manager_id in stab.index else None
+            rows.append(_round_map({
+                "rank": int(t.final_rank), "mid": t.manager_id, "team": t.team, "playoffs": bool(t.made_playoffs),
+                "record": f"{t.wins}-{t.losses}" + (f"-{t.ties}" if t.ties else ""),
+                "pf": float(t.pf), "pa": float(t.pa), "moves": None if pd.isna(t.moves) else int(t.moves),
+                "apPct": float(m["ap_pct"]) if m is not None else None,
+                "luck": float(m["luck"]) if m is not None else None,
+                "highs": float(m["weekly_highs"]) if m is not None else 0.0,
+            }, 3))
+        po = sg[(sg["type"] == "playoff") & (sg["result"] != "L")].sort_values(["week", "pf"], ascending=[True, False])
+        rank_of = dict(zip(st["manager_id"], st["final_rank"]))
+        weeks = sorted(po["week"].unique())
+        rounds = []
+        alive = set(st.loc[st["made_playoffs"].astype(bool), "manager_id"])
+        out_round: dict[str, int] = {}
+        for i, w in enumerate(weeks):
+            label = ["Quarterfinals", "Semifinals", "Finals"][i + 3 - len(weeks)] if len(weeks) <= 3 else f"Week {w}"
+            gl = []
+            for r in po[po["week"] == w].itertuples():
+                if r.mid in alive and r.opp_mid in alive:
+                    kind = "Championship" if i == len(weeks) - 1 else label
+                    out_round[r.opp_mid] = i
+                else:
+                    # placement game between teams knocked out in the same round
+                    back = len(weeks) - 1 - out_round.get(r.mid, i)
+                    kind = {1: "3rd place", 2: "5th place"}.get(back, "Placement")
+                gl.append({"w": r.mid, "l": r.opp_mid, "wp": round(float(r.pf), 2), "lp": round(float(r.pa), 2),
+                           "tie": r.result == "T", "kind": kind, "title": kind == "Championship"})
+            alive -= {g["l"] for g in gl if g["kind"] not in ("3rd place", "5th place", "Placement")}
+            gl.sort(key=lambda x: (x["kind"] in ("3rd place", "5th place", "Placement"), not x["title"],
+                                   min(rank_of.get(x["w"], 99), rank_of.get(x["l"], 99))))
+            rounds.append({"label": label, "week": int(w), "games": gl})
+        picks = [p for p in hist["seasons"][str(season)].get("draft", []) if p["round"] == 1]
+        key_mid = {t.team_key: t.manager_id for t in st.itertuples()}
+        detail[str(season)] = {
+            "standings": rows,
+            "bracket": rounds,
+            "records": hist_metrics.record_book(sg, st),
+            "draft": [{"pick": p["overall"], "mid": key_mid.get(str(p["team_key"])), "player": p["player_name"],
+                       "pos": p["position"]} for p in sorted(picks, key=lambda p: p["overall"])],
+        }
+
+    return {
+        "seasons": seasons,
+        "detail": detail,
+        "liveSeason": cur.get("season"),
+        "managers": managers,
+        "names": names,
+        "summary": hist_metrics.season_summary(tframe, games),
+        "finish": finish,
+        "h2h": {"order": order, "cells": cells},
+        "records": hist_metrics.record_book(games, tframe),
     }
 
 

@@ -1,0 +1,308 @@
+"""League history: pull every past Man Camp season the logged-in account can see.
+
+Yahoo gives each season its own league id (2023 = /2023/f1/551131, ...). The
+per-year "My Leagues" page lists the account's leagues for that year, so we
+walk the years and pick out the league by name. Seasons the account was not
+a member of are blocked by Yahoo ("not in this league") and are skipped.
+
+Past seasons never change, so the result is written once to
+data/history.json (committed) and only missing seasons are fetched on later
+runs. The current season is not stored here beyond its team -> manager map;
+its games come from the live tables.
+
+Privacy: Yahoo's /teams page also shows each manager's email. Only the
+display name and a hashed profile id are kept; nothing else from that row.
+
+Usage:
+    python -m src.history                 # fetch missing seasons
+    python -m src.history --refresh 2024  # re-pull one season
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from bs4 import BeautifulSoup
+
+from src import scrape
+
+logger = logging.getLogger(__name__)
+
+HOST = "https://football.fantasysports.yahoo.com"
+HISTORY_PATH = Path("data/history.json")
+FIRST_YEAR = 2006
+MAX_WEEKS = 18
+
+_ROLE_SUFFIX = re.compile(r"\s*\b(Co-)?Commissioner\b\s*", re.I)
+
+
+def manager_id_for(profile_slug: str | None, display_name: str) -> str:
+    """Stable, non-identifying id: a short hash of the Yahoo profile slug
+    (falls back to the display name when the profile is hidden)."""
+    basis = (profile_slug or f"name:{display_name.lower()}").strip()
+    return hashlib.sha1(basis.encode()).hexdigest()[:10]
+
+
+def display_name(raw: str) -> str:
+    """Yahoo display name without the commissioner tag ('' if hidden)."""
+    name = _ROLE_SUFFIX.sub(" ", raw or "").strip()
+    return "" if not name or name.startswith("--") else name
+
+
+def clean_manager_name(raw: str) -> str:
+    """'Aaron Commissioner' -> 'Aaron'; 'owen' -> 'Owen';
+    'Nico De Ruiter' -> 'Nico D.' (first name + last initial only)."""
+    name = _ROLE_SUFFIX.sub(" ", raw or "").strip()
+    if not name or name.startswith("--"):
+        return "Unknown"
+    parts = name.split()
+    first = parts[0][:1].upper() + parts[0][1:]
+    if len(parts) == 1:
+        return first
+    return f"{first} {parts[1][:1].upper()}."
+
+
+# --------------------------------------------------------------------------
+# Parsers (pure functions on soup; fixture-tested in tests/test_history.py)
+# --------------------------------------------------------------------------
+
+def parse_season_leagues(soup: BeautifulSoup, year: int) -> list[tuple[str, str]]:
+    """/<year>/f1/myleagues: (league name, league id) for each league."""
+    found = []
+    for a in soup.select("a[href]"):
+        m = re.search(rf"/{year}/f1/(\d+)$", a["href"])
+        name = a.get_text(strip=True)
+        if m and name and (name, m.group(1)) not in found:
+            found.append((name, m.group(1)))
+    return found
+
+
+def parse_managers(soup: BeautifulSoup, league_id: str) -> dict[str, dict[str, str]]:
+    """/teams: team_key -> {team name, manager display name, manager_id}.
+    Reads only the team link and the manager profile cell."""
+    out: dict[str, dict[str, str]] = {}
+    for tr in soup.select("table tbody tr"):
+        links = [a for a in tr.select("a[href]") if re.search(rf"/f1/{league_id}/(\d+)$", a["href"])]
+        if not links:
+            continue
+        key = re.search(rf"/f1/{league_id}/(\d+)$", links[0]["href"]).group(1)
+        team = next((a.get_text(strip=True) for a in links if a.get_text(strip=True)), f"Team {key}")
+        cell = tr.select_one("td.user-id") or (tr.find_all("td")[1] if len(tr.find_all("td")) > 1 else None)
+        raw = cell.get_text(" ", strip=True) if cell else ""
+        prof = cell.select_one("a[href*='/profile/']") if cell else None
+        slug = re.search(r"/profile/([^/?#]+)", prof["href"]).group(1) if prof else None
+        name = clean_manager_name(raw)
+        if slug is None:
+            # Hidden profile: no way to follow this person across seasons, so
+            # keep them distinct per league slot and label them by team.
+            name = team if name == "Unknown" else name
+            out[key] = {"team": team, "manager": name,
+                        "manager_id": manager_id_for(None, f"{league_id}:{key}:{name}")}
+            continue
+        out[key] = {"team": team, "manager": name, "full_name": display_name(raw),
+                    "manager_id": manager_id_for(slug, name)}
+    return out
+
+
+def parse_final_standings(soup: BeautifulSoup, league_id: str) -> list[dict[str, Any]]:
+    """?lhst=stand -> table#standingstable: final rank (a leading * marks a
+    playoff team), regular-season W-L-T, PF, PA and season move count."""
+    table = soup.select_one("table#standingstable")
+    if table is None:
+        raise ValueError("standings table not found")
+    header = [c.get_text(" ", strip=True) for c in table.select("tr")[0].find_all(["th", "td"])]
+    col = {h: i for i, h in enumerate(header)}
+    rows = []
+    for tr in table.select("tr")[1:]:
+        cells = tr.find_all(["td", "th"])
+        link = tr.select_one(f"a[href*='/f1/{league_id}/']")
+        if not link or len(cells) < len(header):
+            continue
+        key = re.search(rf"/f1/{league_id}/(\d+)", link["href"]).group(1)
+        rank_txt = cells[col["Rank"]].get_text(strip=True)
+        w, l, t = (int(x) for x in cells[col["W-L-T"]].get_text(strip=True).split("-"))
+        moves = cells[col["Moves"]].get_text(strip=True) if "Moves" in col else ""
+        rows.append({
+            "team_key": key,
+            "final_rank": int(rank_txt.lstrip("*")),
+            "made_playoffs": rank_txt.startswith("*"),
+            "wins": w, "losses": l, "ties": t,
+            "pf": float(cells[col["PF"]].get_text(strip=True).replace(",", "")),
+            "pa": float(cells[col["PA"]].get_text(strip=True).replace(",", "")),
+            "moves": int(moves) if moves.isdigit() else None,
+        })
+    return rows
+
+
+# --------------------------------------------------------------------------
+# Fetch
+# --------------------------------------------------------------------------
+
+class SeasonScraper(scrape.YahooScraper):
+    """YahooScraper pointed at /<year>/f1/<id> instead of /f1/<id>."""
+
+    def __init__(self, year: int, league_id: str, cookies: str | None = None):
+        super().__init__(league_id, cookies)
+        self.year = year
+
+    def get(self, path: str) -> BeautifulSoup:
+        url = f"{HOST}/{self.year}/f1/{self.league_id}{path}"
+        response = self.session.get(url, timeout=30)
+        if "login.yahoo.com" in response.url:
+            raise scrape.CookiesExpiredError("Yahoo redirected to the login page — refresh YAHOO_COOKIES.")
+        response.raise_for_status()
+        time.sleep(self.sleep)
+        soup = BeautifulSoup(response.text, "lxml")
+        if "not allowed to view this page" in soup.get_text(" ", strip=True):
+            raise PermissionError(f"{self.year}: account was not in this league")
+        return soup
+
+
+def discover_seasons(league_name: str, years: range, cookies: str | None = None) -> dict[int, str]:
+    """year -> league id for every season the account can see."""
+    probe = SeasonScraper(years.start, "0", cookies)
+    seasons: dict[int, str] = {}
+    for year in years:
+        r = probe.session.get(f"{HOST}/{year}/f1/myleagues", timeout=30)
+        time.sleep(probe.sleep)
+        if "login.yahoo.com" in r.url:
+            raise scrape.CookiesExpiredError("Yahoo redirected to the login page — refresh YAHOO_COOKIES.")
+        for name, lid in parse_season_leagues(BeautifulSoup(r.text, "lxml"), year):
+            if name.strip().lower() == league_name.strip().lower():
+                seasons[year] = lid
+                break
+    return seasons
+
+
+def fetch_season(year: int, league_id: str, cookies: str | None = None) -> dict[str, Any]:
+    s = SeasonScraper(year, league_id, cookies)
+    managers = parse_managers(s.get("/teams"), league_id)
+    standings = parse_final_standings(s.get("?lhst=stand"), league_id)
+    reg_weeks = max(r["wins"] + r["losses"] + r["ties"] for r in standings)
+    playoff_teams = {r["team_key"] for r in standings if r["made_playoffs"]}
+
+    games = []
+    for week in range(1, MAX_WEEKS + 1):
+        rows = scrape.parse_matchups(
+            s.get(f"?matchup_week={week}&module=matchups"), league_id, week,
+            is_complete=True, is_playoffs=week > reg_weeks,
+        )
+        if not rows or all(r["points_for"] is None for r in rows):
+            break
+        # Past the last week, Yahoo quietly serves the final week again.
+        sig = sorted((r["team_key"], r["opp_key"], r["points_for"]) for r in rows)
+        if games and sig == sorted((g["team_key"], g["opp_key"], g["pf"]) for g in games if g["week"] == week - 1):
+            break
+        for r in rows:
+            if week <= reg_weeks:
+                kind = "regular"
+            elif r["team_key"] in playoff_teams and r["opp_key"] in playoff_teams:
+                kind = "playoff"
+            else:
+                kind = "consolation"
+            games.append({"week": week, "team_key": r["team_key"], "opp_key": r["opp_key"],
+                          "pf": r["points_for"], "pa": r["points_against"],
+                          "result": r["result"], "type": kind})
+
+    name_to_key = {m["team"]: k for k, m in managers.items()}
+    try:
+        draft = [
+            {k: p[k] for k in ("overall", "round", "team_key", "player_name", "position")}
+            for p in scrape.parse_draft(s.get("/draftresults"), name_to_key)
+        ]
+    except Exception as exc:  # draft pages are nice-to-have
+        logger.warning("%s draft not parsed: %s", year, exc)
+        draft = []
+
+    teams = []
+    for r in standings:
+        m = managers.get(r["team_key"], {})
+        teams.append({**r, "team": m.get("team", f"Team {r['team_key']}"),
+                      "manager": m.get("manager", "Unknown"), "manager_id": m.get("manager_id")})
+    logger.info("%s: %d teams, %d game rows, %d picks", year, len(teams), len(games), len(draft))
+    return {"league_id": league_id, "reg_weeks": reg_weeks, "teams": teams,
+            "games": games, "draft": draft}
+
+
+def drop_repeated_weeks(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop any week whose games repeat the previous week exactly (Yahoo
+    serves the final week again for week numbers past the season)."""
+    by_week: dict[int, list[dict[str, Any]]] = {}
+    for g in games:
+        by_week.setdefault(g["week"], []).append(g)
+    keep, prev = [], None
+    for week in sorted(by_week):
+        sig = sorted((g["team_key"], g["opp_key"], g["pf"]) for g in by_week[week])
+        if sig != prev:
+            keep.extend(by_week[week])
+        prev = sig
+    return keep
+
+
+def load_history(path: Path = HISTORY_PATH) -> dict[str, Any]:
+    if path.exists():
+        return json.loads(path.read_text())
+    return {"seasons": {}, "current": None}
+
+
+def main(argv: list[str] | None = None) -> None:
+    from dotenv import load_dotenv
+
+    parser = argparse.ArgumentParser(description="Pull past Man Camp seasons into data/history.json")
+    parser.add_argument("--league-name", default="Man Camp")
+    parser.add_argument("--refresh", type=int, nargs="*", default=[], help="re-pull these seasons")
+    parser.add_argument("--out", default=str(HISTORY_PATH))
+    parser.add_argument("--managers-only", action="store_true",
+                        help="re-read each stored season's /teams page (names, ids) without re-pulling games")
+    args = parser.parse_args(argv)
+    load_dotenv(Path(".env"))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    out = Path(args.out)
+    hist = load_history(out)
+    this_year = datetime.date.today().year if datetime.date.today().month >= 8 else datetime.date.today().year - 1
+    found = {} if args.managers_only else discover_seasons(args.league_name, range(FIRST_YEAR, this_year + 1))
+    logger.info("Seasons visible to this account: %s", found or "(skipped)")
+
+    if args.managers_only:
+        for year, data in hist["seasons"].items():
+            m = parse_managers(SeasonScraper(int(year), data["league_id"]).get("/teams"), data["league_id"])
+            for t in data["teams"]:
+                if t["team_key"] in m:
+                    t.update(manager=m[t["team_key"]]["manager"], manager_id=m[t["team_key"]]["manager_id"],
+                             full_name=m[t["team_key"]].get("full_name", ""))
+            data["games"] = drop_repeated_weeks(data["games"])
+        found = {}
+    for year, lid in sorted(found.items()):
+        if year == this_year:
+            continue  # the live season comes from the main tables
+        if str(year) in hist["seasons"] and year not in args.refresh:
+            continue
+        try:
+            hist["seasons"][str(year)] = fetch_season(year, lid)
+        except PermissionError as exc:
+            logger.warning("%s", exc)
+        out.write_text(json.dumps(hist, indent=1, ensure_ascii=False))
+
+    # Current season: team -> manager map so live games join the history.
+    # The live league isn't on the per-year page; it's the configured one.
+    live_id = found.get(this_year) or os.environ.get("LEAGUE_ID")
+    if live_id:
+        cur = scrape.YahooScraper(live_id)
+        hist["current"] = {"season": this_year, "league_id": live_id,
+                           "teams": parse_managers(cur.get("/teams"), live_id)}
+    out.write_text(json.dumps(hist, indent=1, ensure_ascii=False))
+    logger.info("Wrote %s (%d past seasons)", out, len(hist["seasons"]))
+
+
+if __name__ == "__main__":
+    main()
