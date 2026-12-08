@@ -584,16 +584,23 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
         "txns": txn_data,
         "tiles": tiles,
         "weeklyPrize": round(weekly_prize),
-        "history": build_history(matchups, (settings.raw.get("history") or {}).get("manager_names")),
+        "history": build_history(matchups, settings.raw.get("history")),
     }
 
 
-def build_history(matchups: pd.DataFrame, name_overrides: dict | None = None, path: Path = HISTORY_PATH) -> dict | None:
+def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = HISTORY_PATH) -> dict | None:
     """All-time payload for the History tab: past seasons from
-    data/history.json plus this season's completed regular-season games."""
+    data/history.json plus this season's completed regular-season games.
+    cfg = config.yaml `history`: manager_names (id -> display name) and
+    manager_aliases (id -> id it is the same person as)."""
+    cfg = cfg or {}
+    name_overrides = cfg.get("manager_names")
     hist = load_history(path)
     if not hist.get("seasons"):
         return None
+    hist, refused = hist_metrics.apply_aliases(hist, cfg.get("manager_aliases"))
+    for mid in refused:
+        print(f"warning: history alias {mid} refused - both ids have a team in the same season")
     live = matchups[(matchups["is_playoffs"] == 0) & (matchups["is_complete"] == 1)] if not matchups.empty else None
     games = hist_metrics.games_frame(hist, live)
     tframe = hist_metrics.teams_frame(hist)

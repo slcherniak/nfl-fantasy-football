@@ -78,7 +78,12 @@ history:
   # Display names on the History tab, keyed by manager id (a hash of the
   # Yahoo profile, stable across team renames). Fill in last names here;
   # anyone not listed shows their Yahoo display name.
+  # Same person under two ids (e.g. a hidden-profile season): old id -> real id.
+  # A merge that would give someone two teams in one season is refused.
+  manager_aliases:
+    "b002de2b54": "34097277c1"   # Grid - Ironborn (2018) is Theo
   manager_names:
+    "655e8d08d2": Henry          # The Hooook* (2017)
     # "4f66b59d6c": ""   # Yahoo: Sam C. · 2017–2025 · now Redraft
     # "f8712faf3b": ""   # Yahoo: Aaron · 2017–2025 · now Russell Stilson
     # "4447afdf71": ""   # Yahoo: Doug · 2017–2025 · now The Freak Factory™️
@@ -91,10 +96,8 @@ history:
     # "6344479913": ""   # Yahoo: Dylan · 2020–2025 · now The Backdoor Bandits
     # "34097277c1": ""   # Yahoo: Theo · 2024–2025 · now New Henry
     # "f62129247d": ""   # Yahoo: Connor · 2025 · now Barry Mcockiner
-    # "21ebe5d822": ""   # Yahoo: Demaryius Targaryen🔥 · 2017 · last Demaryius Targaryen🔥
+    # "21ebe5d822": ""   # Yahoo: Demaryius Targaryen🔥 · 2017 (hidden profile; not Nico D., who had Marshawn Lynched that year)
     # "3af3c4ebd5": ""   # Yahoo: Nicholas · 2017–2019 · last **Johnny Eightball**
     # "ccba984708": ""   # Yahoo: Nicolas · 2017–2024 · last Y! rankings + projections lord
-    # "655e8d08d2": ""   # Yahoo: The Hooook* · 2017 · last The Hooook*
     # "e7fba9ba45": ""   # Yahoo: Cole · 2017–2023 · last The Infirmary
-    # "b002de2b54": ""   # Yahoo: Grid - Ironborn · 2018 · last Grid - Ironborn
     # "b914ed43f3": ""   # Yahoo: Duffy · 2019 · last Nurse Factor

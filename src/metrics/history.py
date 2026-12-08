@@ -23,6 +23,34 @@ import pandas as pd
 GAME_COLS = ["season", "week", "team_key", "opp_key", "pf", "pa", "result", "type"]
 
 
+def apply_aliases(hist: dict[str, Any], aliases: dict[str, str] | None) -> tuple[dict[str, Any], list[str]]:
+    """Merge manager ids (e.g. a hidden 2017 profile -> the same person's
+    real one). A merge that would give one manager two teams in the same
+    season is refused. Returns (new hist, list of refused aliases)."""
+    import copy
+
+    out = copy.deepcopy(hist)
+    refused = []
+    for old, new in (aliases or {}).items():
+        if not old or not new or old == new:
+            continue
+        clash = any(
+            {t["manager_id"] for t in data["teams"]} >= {old, new}
+            for data in out.get("seasons", {}).values()
+        )
+        if clash:
+            refused.append(old)
+            continue
+        for data in out.get("seasons", {}).values():
+            for t in data["teams"]:
+                if t["manager_id"] == old:
+                    t["manager_id"] = new
+        for t in ((out.get("current") or {}).get("teams") or {}).values():
+            if t["manager_id"] == old:
+                t["manager_id"] = new
+    return out, refused
+
+
 def teams_frame(hist: dict[str, Any]) -> pd.DataFrame:
     rows = []
     for season, data in hist.get("seasons", {}).items():

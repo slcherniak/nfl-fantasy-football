@@ -211,3 +211,15 @@ def test_drop_repeated_weeks():
     kept = H.drop_repeated_weeks(games)
     assert sorted({x["week"] for x in kept}) == [15, 16]
     assert len(kept) == 4
+
+
+def test_aliases_merge_and_refuse_same_season_clash(hist):
+    # "x" only played 2024 (as team 2) -> merge into "d" who has no 2024 team? d has one: clash.
+    hist["seasons"]["2024"]["teams"][1]["manager_id"] = "x"     # b's 2024 slot becomes x
+    merged, refused = M.apply_aliases(hist, {"x": "b", "a": "c"})
+    assert refused == ["a"]                                    # a and c both played 2024
+    mids_2024 = [t["manager_id"] for t in merged["seasons"]["2024"]["teams"]]
+    assert mids_2024.count("b") == 1 and "x" not in mids_2024
+    assert hist["seasons"]["2024"]["teams"][1]["manager_id"] == "x"   # input untouched
+    games = M.games_frame(merged)
+    assert set(games["mid"]) == {"a", "b", "c", "d"}
