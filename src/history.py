@@ -165,9 +165,17 @@ class SeasonScraper(scrape.YahooScraper):
 
     def get(self, path: str) -> BeautifulSoup:
         url = f"{HOST}/{self.year}/f1/{self.league_id}{path}"
+        login_retries = 2
         for attempt in range(BLOCK_RETRIES + 1):
             response = self.session.get(url, timeout=30)
             if "login.yahoo.com" in response.url:
+                # Yahoo occasionally bounces a still-valid session to the
+                # login page once; only give up if it keeps happening.
+                if login_retries:
+                    login_retries -= 1
+                    logger.warning("login redirect on %s; retrying in 60s", path)
+                    time.sleep(60)
+                    continue
                 raise scrape.CookiesExpiredError("Yahoo redirected to the login page — refresh YAHOO_COOKIES.")
             # Yahoo answers 999 "Request denied" when it rate-limits; wait it
             # out instead of parsing the denial page as an empty roster.
