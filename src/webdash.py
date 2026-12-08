@@ -27,7 +27,7 @@ from src.config import Settings
 from src.metrics import all_play, awards, efficiency, fun, luck, power_rankings, volatility
 from src.metrics import draft as draft_grades
 from src.metrics import history as hist_metrics
-from src.history import HISTORY_PATH, load_history
+from src.history import HISTORY_PATH, load_history, load_players
 from src.simulate import simulate_playoff_odds
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
@@ -245,133 +245,9 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
 
     # --- transactions: pickups, FAAB market, trade scoreboard ----------------
     txns = pd.read_sql_query("SELECT * FROM transactions", conn)
-    starter_slots = set(settings.non_starting_slots)
-    txn_data = {"pickups": [], "faabMarket": [], "trades": []}
-    best_pickup_tile = None
-    if not txns.empty and not rosters.empty:
-        def points_since(player_key: str, team_key: str, from_week: int) -> tuple[float, float, int]:
-            r = rosters[(rosters.player_key == player_key) & (rosters.team_key == team_key)
-                        & (rosters.week >= from_week)]
-            started = r[~r.slot.isin(starter_slots)]
-            return float(started.points.fillna(0).sum()), float(r.points.fillna(0).sum()), int(len(started))
-
-        adds = txns[txns.move_type == "add"].sort_values("timestamp")
-        adds = adds.drop_duplicates(subset=["team_key", "player_key"], keep="first")
-        graded = []
-        for a in adds.itertuples():
-            started, rostered, n_starts = points_since(a.player_key, a.team_key, int(a.week))
-            graded.append({
-                "key": a.team_key, "player": a.player_name, "week": int(a.week),
-                "faab": None if pd.isna(a.faab_spent) else int(a.faab_spent),
-                "started": round(started, 1), "rostered": round(rostered, 1),
-                "starts": n_starts,
-            })
-        graded.sort(key=lambda g: -g["started"])
-        txn_data["pickups"] = graded[:10]
-        txn_data["faabMarket"] = [g for g in graded if (g["faab"] or 0) > 0]
-
-        week_adds = [g for g in graded if g["week"] == latest and g["started"] > 0]
-        if week_adds:
-            best = max(week_adds, key=lambda g: g["started"])
-            best_pickup_tile = {"label": "Best pickup", "key": best["key"],
-                                "points": best["started"], "who": best["player"]}
-
-        trades = txns[txns.move_type == "trade-in"]
-        slots_cfg, flex_cfg = settings.roster_slots, settings.flex_eligibility
-        match_idx = {
-            (int(r.week), r.team_key): (float(r.points_for), float(r.points_against), r.result)
-            for r in matchups.itertuples()
-        }
-
-        def lineup_of(rows) -> list[efficiency.LineupPlayer]:
-            players = []
-            for r in rows.itertuples():
-                elig = frozenset(p for p in str(r.eligible_positions or "").split(",")
-                                 if p and p not in starter_slots)
-                players.append(efficiency.LineupPlayer(r.player_key, float(r.points or 0.0), elig))
-            return players
-
-        def sent_player_rows(sent, week):
-            """A sent player's real stat line that week, wherever they are."""
-            rows = []
-            for p in sent:
-                r = rosters[(rosters.player_key == p.player_key) & (rosters.week == week)]
-                if len(r):
-                    rows.append(r.iloc[0])
-            return rows
-
-        seen_trades = set()
-        for ts, group in sorted(trades.groupby("timestamp"), key=lambda kv: -kv[0]):
-            group = group.drop_duplicates(subset=["team_key", "player_key"])
-            if group.team_key.nunique() != 2:
-                continue
-            wk0 = int(group.week.iloc[0])
-            sig = (wk0, frozenset(zip(group.team_key, group.player_key)))
-            if sig in seen_trades:   # same trade re-keyed by a timezone shift
-                continue
-            seen_trades.add(sig)
-
-            team_players = {tk: list(g.itertuples()) for tk, g in group.groupby("team_key")}
-            team_keys = list(team_players)
-            sides = []
-            for tk in team_keys:
-                received = team_players[tk]
-                sent = team_players[team_keys[1] if tk == team_keys[0] else team_keys[0]]
-                rec_keys = {p.player_key for p in received}
-                players = []
-                for p in received:
-                    started, rostered, _ = points_since(p.player_key, tk, wk0)
-                    players.append({"name": p.player_name, "started": round(started, 1),
-                                    "rostered": round(rostered, 1)})
-                players.sort(key=lambda q: -q["started"])
-
-                # Counterfactual replay: each week, this roster vs the same
-                # roster with the trade undone (sent players' real lines back).
-                swing, flips = 0.0, []
-                for w in range(wk0, latest + 1):
-                    mine = rosters[(rosters.team_key == tk) & (rosters.week == w)]
-                    if mine.empty:
-                        continue
-                    cf_players = lineup_of(mine[~mine.player_key.isin(rec_keys)])
-                    sent_rows = sent_player_rows(sent, w)
-                    for rr in sent_rows:
-                        elig = frozenset(x for x in str(rr.eligible_positions or "").split(",")
-                                         if x and x not in starter_slots)
-                        cf_players.append(efficiency.LineupPlayer(rr.player_key, float(rr.points or 0.0), elig))
-                    a_opt = efficiency.optimal_lineup_points(lineup_of(mine), slots_cfg, flex_cfg)
-                    c_opt = efficiency.optimal_lineup_points(cf_players, slots_cfg, flex_cfg)
-                    swing += a_opt - c_opt
-
-                    # Wins flipped: undo only the started received players and
-                    # refill their exact slots optimally from bench + sent.
-                    game = match_idx.get((w, tk))
-                    started_rec = mine[mine.player_key.isin(rec_keys) & ~mine.slot.isin(starter_slots)]
-                    if game and len(started_rec):
-                        pf, pa, res = game
-                        vacated = started_rec.slot.value_counts().to_dict()
-                        removed = float(started_rec.points.fillna(0).sum())
-                        pool = lineup_of(mine[mine.slot.isin(starter_slots) & ~mine.player_key.isin(rec_keys)])
-                        for rr in sent_rows:
-                            elig = frozenset(x for x in str(rr.eligible_positions or "").split(",")
-                                             if x and x not in starter_slots)
-                            pool.append(efficiency.LineupPlayer(rr.player_key, float(rr.points or 0.0), elig))
-                        refill = efficiency.optimal_lineup_points(pool, vacated, flex_cfg)
-                        cf_pf = pf - removed + refill
-                        cf_res = "T" if abs(cf_pf - pa) < 1e-9 else ("W" if cf_pf > pa else "L")
-                        if cf_res != res:
-                            # the trade turned a would-be cf_res into res
-                            flips.append({"week": w, "from": cf_res, "to": res})
-
-                sides.append({"key": tk, "players": players,
-                              "total": round(sum(q["started"] for q in players), 1),
-                              "swing": round(swing, 1), "flips": flips})
-            txn_data["trades"].append({"week": wk0, "sides": sides})
-
-        # Biggest effect first: total roster points the trade moved, summed
-        # across both teams' counterfactual swings.
-        for t in txn_data["trades"]:
-            t["impact"] = round(sum(abs(s["swing"]) for s in t["sides"]), 1)
-        txn_data["trades"].sort(key=lambda t: t["impact"], reverse=True)
+    txn_data, best_pickup_tile = transaction_report(
+        rosters, txns, matchups, latest, set(settings.non_starting_slots),
+        settings.roster_slots, settings.flex_eligibility)
 
     # --- schedule swap, belt, bench crimes -----------------------------------
     swap = fun.schedule_swap(matchups)
@@ -584,11 +460,317 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
         "txns": txn_data,
         "tiles": tiles,
         "weeklyPrize": round(weekly_prize),
-        "history": build_history(matchups, settings.raw.get("history")),
+        "history": build_history(matchups, settings.raw.get("history"), deep_ctx={
+            "flex": settings.flex_eligibility, "non_start": list(settings.non_starting_slots),
+            "known_elig": ({str(k): str(v) for k, v in rosters.dropna(subset=["eligible_positions"])
+                           .drop_duplicates("player_key").set_index("player_key")["eligible_positions"].items()}
+                           if not rosters.empty else {}),
+            "live_txn": txn_data,
+        }),
     }
 
 
-def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = HISTORY_PATH) -> dict | None:
+def transaction_report(
+    rosters: pd.DataFrame, txns: pd.DataFrame, matchups: pd.DataFrame, latest: int,
+    starter_slots: set[str], slots_cfg: dict, flex_cfg: dict,
+) -> tuple[dict, dict | None]:
+    """Pickups (graded by points started for the adding team), the FAAB
+    market, and trades graded by a counterfactual replay of every week since
+    the deal (optimal lineups with and without it). One season's data.
+    `starter_slots` here is the set of NON-starting slots (BN, IR...)."""
+    txn_data = {"pickups": [], "faabMarket": [], "trades": []}
+    best_pickup_tile = None
+    if not txns.empty and not rosters.empty:
+        def points_since(player_key: str, team_key: str, from_week: int) -> tuple[float, float, int]:
+            r = rosters[(rosters.player_key == player_key) & (rosters.team_key == team_key)
+                        & (rosters.week >= from_week)]
+            started = r[~r.slot.isin(starter_slots)]
+            return float(started.points.fillna(0).sum()), float(r.points.fillna(0).sum()), int(len(started))
+
+        adds = txns[txns.move_type == "add"].sort_values("timestamp")
+        adds = adds.drop_duplicates(subset=["team_key", "player_key"], keep="first")
+        graded = []
+        for a in adds.itertuples():
+            started, rostered, n_starts = points_since(a.player_key, a.team_key, int(a.week))
+            graded.append({
+                "key": a.team_key, "player": a.player_name, "week": int(a.week),
+                "faab": None if pd.isna(a.faab_spent) else int(a.faab_spent),
+                "started": round(started, 1), "rostered": round(rostered, 1),
+                "starts": n_starts,
+            })
+        graded.sort(key=lambda g: -g["started"])
+        txn_data["pickups"] = graded[:10]
+        txn_data["faabMarket"] = [g for g in graded if (g["faab"] or 0) > 0]
+
+        week_adds = [g for g in graded if g["week"] == latest and g["started"] > 0]
+        if week_adds:
+            best = max(week_adds, key=lambda g: g["started"])
+            best_pickup_tile = {"label": "Best pickup", "key": best["key"],
+                                "points": best["started"], "who": best["player"]}
+
+        trades = txns[txns.move_type == "trade-in"]
+        match_idx = {
+            (int(r.week), r.team_key): (float(r.points_for), float(r.points_against), r.result)
+            for r in matchups.itertuples()
+        }
+
+        def lineup_of(rows) -> list[efficiency.LineupPlayer]:
+            players = []
+            for r in rows.itertuples():
+                elig = frozenset(p for p in str(r.eligible_positions or "").split(",")
+                                 if p and p not in starter_slots)
+                players.append(efficiency.LineupPlayer(r.player_key, float(r.points or 0.0), elig))
+            return players
+
+        def sent_player_rows(sent, week):
+            """A sent player's real stat line that week, wherever they are."""
+            rows = []
+            for p in sent:
+                r = rosters[(rosters.player_key == p.player_key) & (rosters.week == week)]
+                if len(r):
+                    rows.append(r.iloc[0])
+            return rows
+
+        seen_trades = set()
+        for ts, group in sorted(trades.groupby("timestamp"), key=lambda kv: -kv[0]):
+            group = group.drop_duplicates(subset=["team_key", "player_key"])
+            if group.team_key.nunique() != 2:
+                continue
+            wk0 = int(group.week.iloc[0])
+            sig = (wk0, frozenset(zip(group.team_key, group.player_key)))
+            if sig in seen_trades:   # same trade re-keyed by a timezone shift
+                continue
+            seen_trades.add(sig)
+
+            team_players = {tk: list(g.itertuples()) for tk, g in group.groupby("team_key")}
+            team_keys = list(team_players)
+            sides = []
+            for tk in team_keys:
+                received = team_players[tk]
+                sent = team_players[team_keys[1] if tk == team_keys[0] else team_keys[0]]
+                rec_keys = {p.player_key for p in received}
+                players = []
+                for p in received:
+                    started, rostered, _ = points_since(p.player_key, tk, wk0)
+                    players.append({"name": p.player_name, "started": round(started, 1),
+                                    "rostered": round(rostered, 1)})
+                players.sort(key=lambda q: -q["started"])
+
+                # Counterfactual replay: each week, this roster vs the same
+                # roster with the trade undone (sent players' real lines back).
+                swing, flips = 0.0, []
+                for w in range(wk0, latest + 1):
+                    mine = rosters[(rosters.team_key == tk) & (rosters.week == w)]
+                    if mine.empty:
+                        continue
+                    cf_players = lineup_of(mine[~mine.player_key.isin(rec_keys)])
+                    sent_rows = sent_player_rows(sent, w)
+                    for rr in sent_rows:
+                        elig = frozenset(x for x in str(rr.eligible_positions or "").split(",")
+                                         if x and x not in starter_slots)
+                        cf_players.append(efficiency.LineupPlayer(rr.player_key, float(rr.points or 0.0), elig))
+                    a_opt = efficiency.optimal_lineup_points(lineup_of(mine), slots_cfg, flex_cfg)
+                    c_opt = efficiency.optimal_lineup_points(cf_players, slots_cfg, flex_cfg)
+                    swing += a_opt - c_opt
+
+                    # Wins flipped: undo only the started received players and
+                    # refill their exact slots optimally from bench + sent.
+                    game = match_idx.get((w, tk))
+                    started_rec = mine[mine.player_key.isin(rec_keys) & ~mine.slot.isin(starter_slots)]
+                    if game and len(started_rec):
+                        pf, pa, res = game
+                        vacated = started_rec.slot.value_counts().to_dict()
+                        removed = float(started_rec.points.fillna(0).sum())
+                        pool = lineup_of(mine[mine.slot.isin(starter_slots) & ~mine.player_key.isin(rec_keys)])
+                        for rr in sent_rows:
+                            elig = frozenset(x for x in str(rr.eligible_positions or "").split(",")
+                                             if x and x not in starter_slots)
+                            pool.append(efficiency.LineupPlayer(rr.player_key, float(rr.points or 0.0), elig))
+                        refill = efficiency.optimal_lineup_points(pool, vacated, flex_cfg)
+                        cf_pf = pf - removed + refill
+                        cf_res = "T" if abs(cf_pf - pa) < 1e-9 else ("W" if cf_pf > pa else "L")
+                        if cf_res != res:
+                            # the trade turned a would-be cf_res into res
+                            flips.append({"week": w, "from": cf_res, "to": res})
+
+                sides.append({"key": tk, "players": players,
+                              "total": round(sum(q["started"] for q in players), 1),
+                              "swing": round(swing, 1), "flips": flips})
+            txn_data["trades"].append({"week": wk0, "sides": sides})
+
+        # Biggest effect first: total roster points the trade moved, summed
+        # across both teams' counterfactual swings.
+        for t in txn_data["trades"]:
+            t["impact"] = round(sum(abs(s["swing"]) for s in t["sides"]), 1)
+        txn_data["trades"].sort(key=lambda t: t["impact"], reverse=True)
+    return txn_data, best_pickup_tile
+
+
+POSITIONAL_SLOTS = ("QB", "RB", "WR", "TE", "K", "DEF")
+
+
+def _past_season_frames(players: dict, known_elig: dict[str, str], hist_elig: dict[str, set]) -> pd.DataFrame:
+    """Roster rows for a past season with eligibility filled in. Yahoo's old
+    lineup pages don't show positions, so a player is eligible for every
+    positional slot he was ever started in (any season), falling back to his
+    current-season eligibility; a starter is always eligible for the slot he
+    actually filled."""
+    r = pd.DataFrame(players["rosters"], columns=players["roster_cols"])
+    r["team_key"] = r["team_key"].astype(str)
+    r["player_key"] = r["player_key"].astype(str)
+
+    def elig(row) -> str:
+        pos = set(hist_elig.get(row.player_key, set()))
+        if not pos and row.player_key in known_elig:
+            pos = {p for p in known_elig[row.player_key].split(",") if p}
+        if row.slot in POSITIONAL_SLOTS:
+            pos.add(row.slot)
+        elif row.slot == "W/R/T" and not pos & {"WR", "RB", "TE"}:
+            pos.add("WR")
+        return ",".join(sorted(pos))
+
+    r["eligible_positions"] = [elig(x) for x in r.itertuples()]
+    r["position"] = [e.split(",")[0] if e else None for e in r["eligible_positions"]]
+    return r
+
+
+def history_deep(hist: dict, seasons: list[int], flex_cfg: dict, non_start: list[str],
+                 known_elig: dict[str, str], live: dict | None) -> dict:
+    """Trades, pickups, lineup efficiency and draft grades for every past
+    season that has lineup data, plus the live season's trades/pickups.
+    Everything is keyed by manager id so it reads across seasons."""
+    per_season: dict[str, dict] = {}
+    all_trades, all_pickups, eff_rows, bench_weeks, picks_all = [], [], [], [], []
+
+    loaded = {y: load_players(y) for y in seasons}
+    hist_elig: dict[str, set] = {}
+    for p in loaded.values():
+        if not p:
+            continue
+        for row in p["rosters"]:
+            if row[4] in POSITIONAL_SLOTS:
+                hist_elig.setdefault(str(row[2]), set()).add(row[4])
+
+    for y in seasons:
+        p = loaded.get(y)
+        if not p:
+            continue
+        data = hist["seasons"][str(y)]
+        key_mid = {str(t["team_key"]): t["manager_id"] for t in data["teams"]}
+        rosters = _past_season_frames(p, known_elig, hist_elig)
+        starters = rosters[~rosters["slot"].isin(non_start)]
+        slots = (starters.groupby(["week", "team_key", "slot"]).size()
+                 .groupby("slot").agg(lambda c: int(c.mode().iloc[0])).to_dict())
+        mups = pd.DataFrame([{"week": g["week"], "team_key": str(g["team_key"]), "opp_key": str(g["opp_key"]),
+                              "points_for": g["pf"], "points_against": g["pa"], "result": g["result"]}
+                             for g in data["games"]])
+        txns = pd.DataFrame(p["transactions"])
+        if not txns.empty:
+            txns["team_key"] = txns["team_key"].astype(str)
+            txns["player_key"] = txns["player_key"].astype(str)
+        last = int(rosters["week"].max())
+        tdata, _ = transaction_report(rosters, txns, mups, last, set(non_start), slots, flex_cfg) \
+            if not txns.empty else ({"pickups": [], "trades": []}, None)
+
+        trades = []
+        for t in tdata["trades"]:
+            sides = [{"mid": key_mid.get(sd["key"]), "players": sd["players"], "total": sd["total"],
+                      "swing": sd["swing"], "flips": len(sd["flips"])} for sd in t["sides"]]
+            trades.append({"season": y, "week": t["week"], "impact": t["impact"], "sides": sides})
+        pickups = [{"season": y, "week": g["week"], "mid": key_mid.get(g["key"]), "player": g["player"],
+                    "faab": g["faab"], "started": g["started"], "starts": g["starts"]} for g in tdata["pickups"]]
+        all_trades += trades
+        all_pickups += pickups
+
+        eff = efficiency.weekly_efficiency(rosters, slots, flex_cfg, non_start)
+        eff["optimal_points"] = eff[["optimal_points", "actual_points"]].max(axis=1)
+        eff["points_on_bench"] = eff["optimal_points"] - eff["actual_points"]
+        reg_weeks = int(data["reg_weeks"])
+        eff = eff[eff["week"] <= reg_weeks]
+        eff["mid"] = eff["team_key"].map(key_mid)
+        eff["season"] = y
+        eff_rows.append(eff)
+        top_bench = eff.sort_values("points_on_bench", ascending=False).head(3)
+        bench_weeks += [{"season": y, "week": int(b.week), "mid": b.mid, "bench": round(float(b.points_on_bench), 2),
+                         "actual": round(float(b.actual_points), 2)} for b in top_bench.itertuples()]
+        team_eff = eff.groupby("mid")[["actual_points", "optimal_points"]].sum()
+
+        # Draft: grade every pick against his positional draft slot.
+        pool = (rosters.groupby("player_key")
+                .agg(position=("position", "first"), points=("points", "sum")).reset_index())
+        draft = pd.DataFrame(data.get("draft") or [])
+        steals = busts = pd.DataFrame()
+        if not draft.empty:
+            pos_of = dict(zip(pool["player_key"], pool["position"]))
+            pts_of = dict(zip(pool["player_key"], pool["points"]))
+            name_key = {}
+            for row in p["rosters"]:
+                name_key.setdefault(row[3], str(row[2]))
+            draft["player_key"] = draft["player_name"].map(name_key)
+            draft["position"] = draft["player_key"].map(pos_of)
+            draft["points"] = draft["player_key"].map(pts_of).fillna(0.0).round(1)
+            draft = draft[draft["position"].notna()].copy()
+            graded = draft_grades.grade_picks(draft, pool[pool["position"].notna()])
+            graded["mid"] = graded["team_key"].astype(str).map(key_mid)
+            graded["season"] = y
+            picks_all.append(graded)
+            steals, busts = draft_grades.steals_and_busts(graded, n=3)
+
+        def pick_rows(df):
+            return [{"season": y, "mid": r.mid, "player": r.player_name, "pos": r.position, "round": int(r.round),
+                     "overall": int(r.overall), "draftRank": int(r.draft_rank), "finishRank": int(r.finish_rank),
+                     "value": round(float(r.value), 1)} for r in df.itertuples()]
+
+        per_season[str(y)] = {
+            "trades": sorted(trades, key=lambda t: -t["impact"])[:6],
+            "pickups": pickups[:5],
+            "eff": {m: round(float(v.actual_points / v.optimal_points), 4) for m, v in team_eff.iterrows() if v.optimal_points},
+            "bench": {m: round(float(v.optimal_points - v.actual_points), 1) for m, v in team_eff.iterrows()},
+            "steals": pick_rows(steals), "busts": pick_rows(busts),
+        }
+
+    if live:
+        km = live["key_mid"]
+        for t in live["trades"]:
+            all_trades.append({"season": live["season"], "week": t["week"], "impact": t["impact"],
+                               "sides": [{"mid": km.get(sd["key"]), "players": sd["players"], "total": sd["total"],
+                                          "swing": sd["swing"], "flips": len(sd["flips"])} for sd in t["sides"]]})
+        for g in live["pickups"]:
+            all_pickups.append({"season": live["season"], "week": g["week"], "mid": km.get(g["key"]),
+                                "player": g["player"], "faab": g["faab"], "started": g["started"], "starts": g["starts"]})
+
+    eff_all = {}
+    if eff_rows:
+        e = pd.concat(eff_rows)
+        g = e.groupby("mid")[["actual_points", "optimal_points", "points_on_bench"]].sum()
+        weeks = e.groupby("mid").size()
+        eff_all = {m: {"eff": round(float(r.actual_points / r.optimal_points), 4),
+                       "benchPg": round(float(r.points_on_bench / weeks[m]), 2)} for m, r in g.iterrows()}
+
+    steals = busts = []
+    if picks_all:
+        P = pd.concat(picks_all)
+        st, bu = draft_grades.steals_and_busts(P, n=8)
+        conv = lambda df: [{"season": int(r.season), "mid": r.mid, "player": r.player_name, "pos": r.position,
+                            "round": int(r.round), "overall": int(r.overall), "draftRank": int(r.draft_rank),
+                            "finishRank": int(r.finish_rank), "value": round(float(r.value), 1)} for r in df.itertuples()]
+        steals, busts = conv(st), conv(bu)
+
+    worst = sorted(all_trades, key=lambda t: min(sd["swing"] for sd in t["sides"]))[:8]
+    return {
+        "perSeason": per_season,
+        "trades": sorted(all_trades, key=lambda t: -t["impact"])[:10],
+        "worstTrades": worst,
+        "pickups": sorted(all_pickups, key=lambda g: -g["started"])[:12],
+        "eff": eff_all,
+        "benchWeeks": sorted(bench_weeks, key=lambda b: -b["bench"])[:6],
+        "steals": steals, "busts": busts,
+        "covered": sorted(int(y) for y in per_season),
+    }
+
+
+def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = HISTORY_PATH,
+                  deep_ctx: dict | None = None) -> dict | None:
     """All-time payload for the History tab: past seasons from
     data/history.json plus this season's completed regular-season games.
     cfg = config.yaml `history`: manager_names (id -> display name) and
@@ -621,6 +803,8 @@ def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = 
             "luck": float(r.luck), "avgFinish": None if pd.isna(r.avg_finish) else float(r.avg_finish),
             "bestFinish": None if pd.isna(r.best_finish) else int(r.best_finish),
             "lastPlace": int(r.last_place), "weeklyHighs": float(r.weekly_highs),
+            "close": f"{int(r.close_w)}-{int(r.close_l)}", "sadWins": int(r.sad_wins), "robbed": int(r.robbed),
+            "paPg": float(r.pa_pg),
         }, 3))
 
     seasons = sorted(int(s) for s in hist["seasons"])
@@ -684,9 +868,34 @@ def build_history(matchups: pd.DataFrame, cfg: dict | None = None, path: Path = 
                        "pos": p["position"]} for p in sorted(picks, key=lambda p: p["overall"])],
         }
 
+    luck_seasons = hist_metrics.season_luck(games)
+    luck_rows = lambda df: [{"season": int(r.season), "mid": r.mid, "wins": float(r.wins),
+                             "expected": round(float(r.expected), 2), "luck": round(float(r.luck), 2)}
+                            for r in df.itertuples()]
+    deep = None
+    if deep_ctx is not None:
+        live = None
+        if deep_ctx.get("live_txn") is not None and cur:
+            live = {"season": cur.get("season"), "key_mid": {k: t["manager_id"] for k, t in cur["teams"].items()},
+                    "trades": deep_ctx["live_txn"].get("trades", []), "pickups": deep_ctx["live_txn"].get("pickups", [])}
+        deep = history_deep(hist, seasons, deep_ctx["flex"], deep_ctx["non_start"], deep_ctx["known_elig"], live)
+        for y, d in deep["perSeason"].items():
+            if y in detail:
+                detail[y].update({k: d[k] for k in ("trades", "pickups", "steals", "busts")})
+                for row in detail[y]["standings"]:
+                    row["eff"] = d["eff"].get(row["mid"])
+                    row["bench"] = d["bench"].get(row["mid"])
+        for m in managers:
+            e = deep["eff"].get(m["mid"])
+            m["eff"], m["benchPg"] = (e["eff"], e["benchPg"]) if e else (None, None)
+        deep.pop("perSeason")
+
     return {
         "seasons": seasons,
         "detail": detail,
+        "luckiest": luck_rows(luck_seasons.head(6)),
+        "unluckiest": luck_rows(luck_seasons.sort_values(["luck", "season"]).head(6)),
+        "deep": deep,
         "liveSeason": cur.get("season"),
         "managers": managers,
         "names": names,

@@ -223,3 +223,58 @@ def test_aliases_merge_and_refuse_same_season_clash(hist):
     assert hist["seasons"]["2024"]["teams"][1]["manager_id"] == "x"   # input untouched
     games = M.games_frame(merged)
     assert set(games["mid"]) == {"a", "b", "c", "d"}
+
+
+def test_close_sad_robbed_exact(frames):
+    games, teams = frames
+    t = M.manager_table(games, teams).set_index("mid")
+    assert (t.loc["c", "sad_wins"], t.loc["d", "sad_wins"], t.loc["a", "sad_wins"]) == (1, 1, 0)
+    assert (t.loc["a", "robbed"], t.loc["b", "robbed"], t.loc["c", "robbed"]) == (2, 1, 0)
+    assert (t.loc["c", "close_w"], t.loc["c", "close_l"]) == (1, 0)   # 88.5-88 in 2025
+    assert (t.loc["a", "close_w"], t.loc["a", "close_l"]) == (0, 1)   # margins of exactly 10 don't count
+    assert t.loc["a", "pa_pg"] == pytest.approx((90 + 120 + 120 + 88.5) / 4)
+
+
+def test_season_luck_exact(frames):
+    games, _ = frames
+    sl = M.season_luck(games).set_index(["season", "mid"])
+    assert sl.loc[(2024, "a"), "luck"] == pytest.approx(1 - (1 + 2 / 3))
+    assert sl.loc[(2024, "c"), "luck"] == pytest.approx(2 - (1 / 3 + 1))
+    assert sl.loc[(2025, "d"), "expected"] == pytest.approx(1 / 3)
+    top = M.season_luck(games).iloc[0]
+    # C 2024 (2 - 4/3) and D 2025 (1 - 1/3) tie at +0.667: earlier season first
+    assert (top["season"], top["mid"]) == (2024, "c")
+
+
+def test_week1_tuesday_follows_labor_day():
+    import datetime
+    assert H.week1_tuesday(2017) == datetime.date(2017, 9, 5)
+    assert H.week1_tuesday(2021) == datetime.date(2021, 9, 7)
+    assert H.week1_tuesday(2026) == datetime.date(2026, 9, 8)
+
+
+def test_reseason_transactions_moves_year_and_week():
+    import datetime
+    # Parsed as if live season: Oct 20 2026 and Jan 2 2027.
+    rows = [{"transaction_key": "2026-10-20-3", "timestamp": int(datetime.datetime(2026, 10, 20, 14, 6).timestamp()), "week": 7},
+            {"transaction_key": "2027-01-02-5", "timestamp": int(datetime.datetime(2027, 1, 2, 9, 0).timestamp()), "week": 17}]
+    out = H.reseason_transactions(rows, 2020, 16)
+    assert datetime.datetime.fromtimestamp(out[0]["timestamp"]).date() == datetime.date(2020, 10, 20)
+    assert out[0]["week"] == 7                         # Sep 8 2020 + 6 weeks = Oct 20
+    assert out[0]["transaction_key"] == "2020-10-20-3"
+    assert datetime.datetime.fromtimestamp(out[1]["timestamp"]).year == 2021
+    assert out[1]["week"] == 16                        # clamped to the season's last week
+
+
+def test_past_lineups_get_eligibility_from_slots():
+    from src.webdash import _past_season_frames
+    players = {"roster_cols": ["week", "team_key", "player_key", "player_name", "slot", "points"],
+               "rosters": [[1, "1", "p1", "Runner", "RB", 10.0], [2, "1", "p1", "Runner", "BN", 4.0],
+                           [1, "1", "p2", "Flexer", "W/R/T", 8.0], [1, "1", "p3", "Known", "BN", 2.0],
+                           [1, "1", "p4", "Mystery", "BN", 1.0]]}
+    hist_elig = {"p1": {"RB"}}
+    r = _past_season_frames(players, {"p3": "TE"}, hist_elig).set_index(["week", "player_key"])
+    assert r.loc[(2, "p1"), "eligible_positions"] == "RB"      # benched, but started at RB elsewhere
+    assert r.loc[(1, "p2"), "eligible_positions"] == "WR"      # unknown flex starter -> fills the flex
+    assert r.loc[(1, "p3"), "eligible_positions"] == "TE"      # from the live season
+    assert r.loc[(1, "p4"), "eligible_positions"] == ""        # unknown and benched: can't be placed
