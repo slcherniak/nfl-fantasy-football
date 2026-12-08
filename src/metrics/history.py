@@ -125,7 +125,7 @@ def weekly_all_play(games: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
-def manager_table(games: pd.DataFrame, teams: pd.DataFrame) -> pd.DataFrame:
+def manager_table(games: pd.DataFrame, teams: pd.DataFrame, close_margin: float = 10.0) -> pd.DataFrame:
     """All-time line per manager."""
     reg = games[games["type"] == "regular"].copy()
     reg["w"] = (reg["result"] == "W").astype(float) + 0.5 * (reg["result"] == "T")
@@ -154,6 +154,17 @@ def manager_table(games: pd.DataFrame, teams: pd.DataFrame) -> pd.DataFrame:
     out["weekly_highs"] = share.groupby(top["mid"]).sum()
     out["weekly_highs"] = out["weekly_highs"].fillna(0.0)
 
+    # Close games (margin < close_margin), sad wins (won below the week's
+    # median score) and robbed losses (lost above it); points against.
+    med = reg.groupby(["season", "week"])["pf"].transform("median")
+    margin = (reg["pf"] - reg["pa"]).abs()
+    close = margin < close_margin
+    out["close_w"] = ((reg["result"] == "W") & close).groupby(reg["mid"]).sum()
+    out["close_l"] = ((reg["result"] == "L") & close).groupby(reg["mid"]).sum()
+    out["sad_wins"] = ((reg["result"] == "W") & (reg["pf"] < med)).groupby(reg["mid"]).sum()
+    out["robbed"] = ((reg["result"] == "L") & (reg["pf"] > med)).groupby(reg["mid"]).sum()
+    out["pa_pg"] = by["pa"].sum() / out["games"]
+
     if not teams.empty:
         t = teams.groupby("manager_id")
         out["titles"] = t["final_rank"].apply(lambda r: int((r == 1).sum()))
@@ -163,7 +174,7 @@ def manager_table(games: pd.DataFrame, teams: pd.DataFrame) -> pd.DataFrame:
         out["avg_finish"] = t["final_rank"].mean()
         out["best_finish"] = t["final_rank"].min()
         out["last_place"] = (teams["final_rank"] == teams["num_teams"]).groupby(teams["manager_id"]).sum()
-    for c in ("titles", "finals", "playoffs", "completed", "last_place"):
+    for c in ("titles", "finals", "playoffs", "completed", "last_place", "close_w", "close_l", "sad_wins", "robbed"):
         out[c] = out[c].fillna(0).astype(int) if c in out else 0
     out = out.reset_index().rename(columns={"index": "mid"})
     return out.sort_values(["titles", "finals", "win_pct"], ascending=False).reset_index(drop=True)
@@ -275,3 +286,16 @@ def record_book(games: pd.DataFrame, teams: pd.DataFrame) -> list[dict[str, Any]
         r = playoffs.sort_values(["pf", "season", "week"], ascending=[False, True, True]).iloc[0]
         add("Highest playoff score", r, r["pf"], f"vs {{{r['opp_mid']}}}")
     return recs
+
+
+def season_luck(games: pd.DataFrame) -> pd.DataFrame:
+    """Regular-season luck per manager-season: wins (ties 0.5), expected
+    wins (sum of weekly all-play %), luck = wins - expected."""
+    reg = games[games["type"] == "regular"].copy()
+    reg["w"] = (reg["result"] == "W").astype(float) + 0.5 * (reg["result"] == "T")
+    ap = weekly_all_play(games)
+    wins = reg.groupby(["season", "mid"])["w"].sum()
+    exp = ap.groupby(["season", "mid"])["ap_pct"].sum()
+    out = pd.DataFrame({"wins": wins, "expected": exp}).reset_index()
+    out["luck"] = (out["wins"] - out["expected"]).round(9)   # exact ties sort by season
+    return out.sort_values(["luck", "season"], ascending=[False, True]).reset_index(drop=True)

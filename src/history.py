@@ -248,6 +248,64 @@ def drop_repeated_weeks(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return keep
 
 
+PLAYERS_DIR = Path("data/history")
+
+
+def week1_tuesday(season: int) -> datetime.date:
+    """Tuesday after Labor Day (first Monday of September): NFL week 1."""
+    d = datetime.date(season, 9, 1)
+    labor_day = d + datetime.timedelta(days=(0 - d.weekday()) % 7)
+    return labor_day + datetime.timedelta(days=1)
+
+
+def reseason_transactions(rows: list[dict[str, Any]], season: int, last_week: int) -> list[dict[str, Any]]:
+    """The transactions page omits the year, so the parser assumes the live
+    season. Move each row to the right season and recompute its week."""
+    out = []
+    t1 = week1_tuesday(season)
+    for r in rows:
+        ts = datetime.datetime.fromtimestamp(r["timestamp"])
+        ts = ts.replace(year=season if ts.month >= 8 else season + 1)
+        week = max(1, min(last_week, (ts.date() - t1).days // 7 + 1))
+        key_tail = r["transaction_key"].split("-", 3)[-1]
+        out.append({**r, "timestamp": int(ts.timestamp()), "week": week,
+                    "transaction_key": f"{ts.date().isoformat()}-{key_tail}"})
+    return out
+
+
+def fetch_season_players(year: int, data: dict[str, Any], cookies: str | None = None) -> dict[str, Any]:
+    """Every team's lineup for every week (slot + points) and the full
+    transaction log for one past season."""
+    lid = data["league_id"]
+    s = SeasonScraper(year, lid, cookies)
+    weeks = sorted({g["week"] for g in data["games"]})
+    rosters = []
+    for week in weeks:
+        for t in data["teams"]:
+            for r in scrape.parse_roster(s.get(f"/{t['team_key']}?week={week}"), t["team_key"], week):
+                rosters.append([week, t["team_key"], r["player_key"], r["player_name"], r["slot"], r["points"]])
+        logger.info("%s week %d: %d roster rows so far", year, week, len(rosters))
+    txns, seen = [], set()
+    for page in range(60):
+        path = f"/transactions?transactionsfilter=all&count={page * 25}" if page else "/transactions"
+        rows = scrape.parse_transactions(s.get(path), lid)
+        fresh = [r for r in rows if (r["transaction_key"], r["player_key"], r["move_type"], r["timestamp"]) not in seen]
+        if not fresh:
+            break
+        for r in fresh:
+            seen.add((r["transaction_key"], r["player_key"], r["move_type"], r["timestamp"]))
+        txns.extend(fresh)
+    txns = reseason_transactions(txns, year, max(weeks))
+    logger.info("%s: %d roster rows, %d transaction rows", year, len(rosters), len(txns))
+    return {"season": year, "roster_cols": ["week", "team_key", "player_key", "player_name", "slot", "points"],
+            "rosters": rosters, "transactions": txns}
+
+
+def load_players(season: int, folder: Path = PLAYERS_DIR) -> dict[str, Any] | None:
+    f = folder / f"players_{season}.json"
+    return json.loads(f.read_text()) if f.exists() else None
+
+
 def load_history(path: Path = HISTORY_PATH) -> dict[str, Any]:
     if path.exists():
         return json.loads(path.read_text())
@@ -261,6 +319,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--league-name", default="Man Camp")
     parser.add_argument("--refresh", type=int, nargs="*", default=[], help="re-pull these seasons")
     parser.add_argument("--out", default=str(HISTORY_PATH))
+    parser.add_argument("--players", action="store_true",
+                        help="also pull weekly lineups + transactions for stored seasons missing them")
     parser.add_argument("--managers-only", action="store_true",
                         help="re-read each stored season's /teams page (names, ids) without re-pulling games")
     args = parser.parse_args(argv)
@@ -302,6 +362,15 @@ def main(argv: list[str] | None = None) -> None:
                            "teams": parse_managers(cur.get("/teams"), live_id)}
     out.write_text(json.dumps(hist, indent=1, ensure_ascii=False))
     logger.info("Wrote %s (%d past seasons)", out, len(hist["seasons"]))
+
+    if args.players:
+        PLAYERS_DIR.mkdir(parents=True, exist_ok=True)
+        for year, data in sorted(hist["seasons"].items()):
+            f = PLAYERS_DIR / f"players_{year}.json"
+            if f.exists() and int(year) not in args.refresh:
+                continue
+            f.write_text(json.dumps(fetch_season_players(int(year), data), separators=(",", ":"), ensure_ascii=False))
+            logger.info("Wrote %s", f)
 
 
 if __name__ == "__main__":
