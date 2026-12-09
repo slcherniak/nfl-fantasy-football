@@ -41,7 +41,7 @@ USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/128.0 Safari/537.36"
 )
-PAGE_SLEEP_SECONDS = 1.0  # be polite; ~30 pages per weekly run
+PAGE_SLEEP_SECONDS = 1.0  # be polite: one page per second
 
 
 class CookiesExpiredError(RuntimeError):
@@ -395,16 +395,29 @@ def parse_transactions(soup: BeautifulSoup, league_id: str) -> list[dict[str, An
     return rows_out
 
 
-def fetch_transactions(scraper: YahooScraper, conn: sqlite3.Connection, max_pages: int = 12) -> int:
-    """Walk the paginated transactions list (newest first, 25 per page).
-    Stops early once a page yields only rows that are already stored."""
+TXN_MAX_PAGES = 80  # safety cap only: 2,000 rows; a full season is ~25 pages
+
+
+def fetch_transactions(
+    scraper: YahooScraper, conn: sqlite3.Connection, max_pages: int = TXN_MAX_PAGES, full: bool = False
+) -> int:
+    """Walk the paginated transactions list (newest first, 25 per page) back
+    to week 1, stopping at the first empty page. An incremental run (full=False)
+    also stops once a page yields only rows already stored; a backfill
+    (full=True) always reads to the end so a gap in older pages gets filled.
+    Stops, too, if Yahoo re-serves the previous page for an out-of-range offset."""
     total = 0
+    prev_keys: set | None = None
     for page in range(max_pages):
         offset = page * 25
         path = f"/transactions?transactionsfilter=all&count={offset}" if offset else "/transactions"
         rows = parse_transactions(scraper.get(path), scraper.league_id)
         if not rows:
             break
+        keys = {(r["transaction_key"], r["player_key"], r["move_type"]) for r in rows}
+        if keys == prev_keys:
+            break
+        prev_keys = keys
         if page == 0:
             # Hand-entered rows (type 'manual', entered while scraping was
             # blocked) give way to Yahoo's own once the list is readable.
@@ -417,8 +430,10 @@ def fetch_transactions(scraper: YahooScraper, conn: sqlite3.Connection, max_page
         }
         new = [r for r in rows if (r["transaction_key"], r["player_key"], r["move_type"]) not in existing]
         total += models.upsert(conn, "transactions", rows, ["transaction_key", "player_key", "move_type"])
-        if not new and page > 0:
+        if not new and page > 0 and not full:
             break
+    else:
+        logger.warning("Transactions: stopped at the %d-page cap; older rows may be missing", max_pages)
     logger.info("Upserted %d transaction rows (scraped)", total)
     return total
 

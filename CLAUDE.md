@@ -118,7 +118,9 @@ color all season).
 3. **Stat corrections** land Wed/Thu — hence the Thursday re-run; safety
    comes from upserts on (week, key), never inserts.
 4. **Scrape politely.** One page per second (`scrape.PAGE_SLEEP_SECONDS`);
-   a weekly run is ~30 pages.
+   a weekly run is ~30 pages, plus the transactions log, which is read
+   back to week 1 (~25 pages by late season; capped at
+   `scrape.TXN_MAX_PAGES`). A 12-page cap once silently dropped weeks 1–4.
 5. **Sheets quota:** one batched values write per tab, never cell loops.
 6. **Ties exist** — result ∈ {W, L, T} everywhere; all-play ties are 0.5.
 7. **Test the metrics.** `tests/test_metrics.py` asserts exact hand-computed
