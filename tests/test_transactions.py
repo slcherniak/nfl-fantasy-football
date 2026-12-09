@@ -115,3 +115,77 @@ def test_scrape_replaces_hand_entered_transactions(tmp_path):
     fetch_transactions(Stub(TXN_HTML), conn, max_pages=1)
     assert conn.execute("SELECT COUNT(*) FROM transactions WHERE type='manual'").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] > 0
+
+
+def _add_page(day: int) -> str:
+    """One transactions page holding a single add/drop on Oct `day`."""
+    return f"""
+<table class="Table Tst-transaction-table"><tr>
+  <td class="Grid-u-1-12 Ta-c"><span class="F-icon F-positive" title="Added Player"></span></td>
+  <td class="Fill-x No-pstart" colspan="2">
+    <div class="Pbot-xs"><a href="https://sports.yahoo.com/nfl/players/{50000 + day}" target="sports">Guy {day}</a>
+      <span class="F-position Fz-xxs">Det - RB</span><h6 class="F-shade Fz-xxs">Free Agent</h6></div></td>
+  <td class="Ta-end"><div><span class="Grid-u">
+      <a class="Tst-team-name" href="https://football.fantasysports.yahoo.com/f1/{LEAGUE}/3">Team</a>
+      <span class="Block F-timestamp Fz-xxs Nowrap">Oct {day}, 9:15 am</span></span></div></td>
+</tr></table>"""
+
+
+class _PagedStub:
+    """Serves `n_pages` distinct pages by offset, then empty pages (or, with
+    repeat_last, Yahoo-style re-serving of the last page)."""
+    league_id = LEAGUE
+
+    def __init__(self, n_pages: int, repeat_last: bool = False):
+        self.n_pages, self.repeat_last, self.calls = n_pages, repeat_last, 0
+
+    def get(self, path):
+        self.calls += 1
+        page = int(path.split("count=")[1]) // 25 if "count=" in path else 0
+        if page >= self.n_pages:
+            if not self.repeat_last:
+                return BeautifulSoup("<html></html>", "lxml")
+            page = self.n_pages - 1
+        return BeautifulSoup(_add_page(page + 1), "lxml")
+
+
+def _adds(conn):
+    return conn.execute("SELECT COUNT(*) FROM transactions WHERE move_type='add'").fetchone()[0]
+
+
+def test_transactions_walk_past_twelve_pages(tmp_path):
+    """Regression: a 12-page cap dropped weeks 1-4 by late season."""
+    from src import models
+    from src.scrape import fetch_transactions
+
+    conn = models.connect(tmp_path / "t.db")
+    stub = _PagedStub(20)
+    fetch_transactions(stub, conn)
+    assert _adds(conn) == 20
+    assert stub.calls == 21          # 20 pages + the empty one that ends the walk
+
+
+def test_transactions_stop_when_yahoo_repeats_a_page(tmp_path):
+    from src import models
+    from src.scrape import fetch_transactions
+
+    conn = models.connect(tmp_path / "t.db")
+    stub = _PagedStub(5, repeat_last=True)
+    fetch_transactions(stub, conn, full=True)
+    assert _adds(conn) == 5
+    assert stub.calls == 6           # the repeated page is read once, then the walk stops
+
+
+def test_backfill_fills_gaps_incremental_stops_early(tmp_path):
+    """Incremental runs stop at already-stored rows; a backfill reads to the
+    end, so older pages missing from the database get filled."""
+    from src import models
+    from src.scrape import fetch_transactions
+
+    conn = models.connect(tmp_path / "t.db")
+    fetch_transactions(_PagedStub(3), conn)          # only the 3 newest pages stored
+    stub = _PagedStub(10)
+    fetch_transactions(stub, conn)                   # incremental: pages 0-1 known -> stop
+    assert _adds(conn) == 3 and stub.calls == 2
+    fetch_transactions(_PagedStub(10), conn, full=True)
+    assert _adds(conn) == 10
