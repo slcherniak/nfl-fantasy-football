@@ -24,6 +24,7 @@ league:
   # after weekly pots, the regular-season pot and the runner-up (set
   # champion_prize to override).
   runner_up_prize: 200
+  champion_prize: 1440    # = 12 x 200 - 14 x 40 - 200 - 200
   nicknames:
     "3": Factory    # The Freak Factory
     "10": Bandits   # The Backdoor Bandits
