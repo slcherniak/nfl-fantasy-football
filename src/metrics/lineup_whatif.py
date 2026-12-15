@@ -166,6 +166,27 @@ def lineup_whatifs(matchups: pd.DataFrame, rosters: pd.DataFrame, slots: dict[st
                         "fixable": sum(1 for f in flips if f["key"] == k)})
     everyone = seed_order(rescore(m, bench))
 
+    # Who benefited: the winners of those fixable games. "Without" applies
+    # every one of a team's gifted wins at once; "atStake" counts the single
+    # games that alone would have cost it a playoff spot or a bye.
+    beneficiaries = []
+    for k in base:
+        gifts = [f for f in flips if f["opp"] == k]
+        if not gifts:
+            continue
+        alt = rescore(m, {(f["week"], f["key"]): f["gain"] for f in gifts})
+        mv = [next((x for x in f["moves"] if x["key"] == k), None) for f in gifts]
+        beneficiaries.append({
+            "key": k, "seed": seed[k], "record": _record(m, k),
+            "without": _record(alt, k), "seedWithout": seed_order(alt).index(k) + 1,
+            "spot": sum(1 for x in mv if x and x["from"] <= num_playoff < x["to"]),
+            "bye": sum(1 for x in mv if x and x["from"] <= num_byes < x["to"] <= num_playoff),
+            "games": [{"week": f["week"], "opp": f["key"], "margin": f["margin"],
+                       "gain": f["gain"], "swaps": f["swaps"]} for f in gifts],
+        })
+    beneficiaries.sort(key=lambda b: (-len(b["games"]), b["seed"]))
+
     return {"flips": flips, "tiebreak": tiebreak, "perfect": perfect,
+            "beneficiaries": beneficiaries,
             "allPerfect": everyone, "seeds": base,
             "numPlayoff": num_playoff, "numByes": num_byes}

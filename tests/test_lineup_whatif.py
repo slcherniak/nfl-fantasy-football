@@ -89,6 +89,17 @@ def test_perfect_lineups(league):
     assert p["C"]["perfectSeed"] == 1 and p["B"]["perfectSeed"] == 2
 
 
+def test_beneficiaries(league):
+    b = {x["key"]: x for x in league["beneficiaries"]}
+    assert set(b) == {"B", "C"}
+    # B kept a week-1 win A could have taken: without it 0-2, 4th, out of the field
+    assert (b["B"]["record"], b["B"]["without"]) == ({"w": 1, "l": 1, "t": 0}, {"w": 0, "l": 2, "t": 0})
+    assert (b["B"]["seed"], b["B"]["seedWithout"], b["B"]["spot"], b["B"]["bye"]) == (2, 4, 1, 0)
+    assert [(g["week"], g["opp"], g["margin"]) for g in b["B"]["games"]] == [(1, "A", 4.0)]
+    # C kept a week-2 win: without it 1-1 and the 2 seed, so the bye was at stake
+    assert (b["C"]["seedWithout"], b["C"]["spot"], b["C"]["bye"]) == (2, 0, 1)
+
+
 def test_everyone_perfect(league):
     # A 2-0 (205), C 1-1 (189), D 1-1 (175), B 0-2 (174)
     assert league["allPerfect"] == ["A", "C", "D", "B"]

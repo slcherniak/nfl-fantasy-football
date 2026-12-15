@@ -246,6 +246,10 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .lw-moves .dot{display:inline-block}
 .lw-t{min-width:0}
 .lw-t td.lw-w{white-space:normal;min-width:180px}
+.lw-stat{display:flex;gap:16px;flex-wrap:wrap;margin:6px 0 8px;font-size:13px;color:var(--muted)}
+.lw-stat b{font-family:var(--display);font-weight:700;font-size:20px;color:var(--ink);margin-right:4px;font-variant-numeric:tabular-nums}
+.lw-games{margin:0;padding-left:18px;font-size:13.5px}
+.lw-games li{margin:3px 0}
 .lw-cut td{border-bottom:2px solid var(--ink-2)}
 .badge{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;padding:2px 6px}
 .badge.in{background:var(--good);color:var(--surface)} .badge.out{background:var(--bad);color:var(--surface)}
@@ -400,6 +404,12 @@ html{-webkit-text-size-adjust:100%}
   <div class="sec-head"><h2>The Lineup Calls That Picked the Field</h2></div>
   <p class="sec-sub" id="lwFieldSub"></p>
   <div class="lw-cards" id="lwCards"></div>
+</section>
+
+<section id="lwBenSec" data-tab="whatif" hidden>
+  <div class="sec-head"><h2>Who Benefited</h2></div>
+  <p class="sec-sub">Every lineup mistake has a winner on the other side. These teams won games the opponent could have taken with one or two bench swaps. "Without them" hands every one of those games back at once.</p>
+  <div class="lw-cards" id="lwBen"></div>
 </section>
 
 <section id="lwTieSec" data-tab="whatif" hidden>
@@ -1922,6 +1932,30 @@ scatter("rangeQuad", DATA.rangeQuad, {
         <div>lost to ${esc(nm(f.opp))}, ${f2(f.pf)}–${f2(f.pa)}</div>
         <div class="lw-fix">Start ${f.swaps.map(swapTxt).join(", and ")}: +${f1(f.gain)}, a win by ${f2(f.gain-f.margin)}.</div>
         <ul class="lw-moves">${f.moves.map(m=>`<li>${dot(m.key)}<span><b>${esc(nm(m.key))}</b> ${moveTxt(m)}</span></li>`).join("")}</ul>
+      </div>`).join("");
+  }
+  const ben=L.beneficiaries||[];
+  if(ben.length){
+    document.getElementById("lwBenSec").hidden=false;
+    const words=["","One","Two","Three","Four","Five","Six"];
+    const one=(n,what,all)=>n===all&&n===1?`That game alone would have cost ${what}.`
+      :n===all?`Each one alone would have cost ${what}.`
+      :n===1?`One of them alone would have cost ${what}.`
+      :`${words[n]||n} of them would each have cost ${what} on their own.`;
+    const stake=b=>{
+      const p=[], n=b.games.length;
+      if(b.spot) p.push(one(b.spot,"the playoff spot",n));
+      if(b.bye) p.push(one(b.bye,"the bye",n));
+      return p.length?`<div class="lw-fix">${p.join(" ")}</div>`:"";
+    };
+    document.getElementById("lwBen").innerHTML=ben.map(b=>`
+      <div class="lw-card">
+        <div class="lw-game">${dot(b.key)}<b>${esc(nm(b.key))}</b></div>
+        <div class="lw-stat"><span><b>${b.games.length}</b>${b.games.length>1?"wins":"win"} handed over</span>
+          <span><b>${rec(b.record)}</b>${ord(b.seed)}</span>
+          <span><b>${rec(b.without)}</b>${ord(b.seedWithout)} without them</span></div>
+        ${stake(b)}
+        <ul class="lw-games">${b.games.map(g=>`<li>Week ${g.week} vs ${esc(nm(g.opp))}, won by ${f2(g.margin)}: ${esc(short(g.opp))} sat ${g.swaps.map(s=>`<b>${esc(s.benched)}</b> (${f1(s.benchedPts)}) for ${esc(s.started)} (${f1(s.startedPts)})`).join(" and ")}</li>`).join("")}</ul>
       </div>`).join("");
   }
   const ties=(L.tiebreak||[]).filter(t=>t.swaps.length);
