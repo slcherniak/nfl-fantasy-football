@@ -61,6 +61,7 @@ idempotent and doubles as the Thursday stat-correction refresh.
 | `src/load.py` | SQLite → DataFrames |
 | `src/metrics/` | all_play, luck, power_rankings, efficiency, volatility, sos, awards |
 | `src/simulate.py` | Monte Carlo playoff odds (fixed 6-team bracket, no reseed) |
+| `src/bracket.py` | playoff bracket for the Film Room Playoffs tab: seeds, games, exact single-game win chance, round/title odds holding played results fixed |
 | `src/report.py` | metric outputs → presentation tables per tab |
 | `src/charts.py` | native Sheets chart specs for the Charts tab (validated palette) |
 | `src/publish.py` | batched value writes; only touches tabs listed in config |
