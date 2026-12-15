@@ -245,7 +245,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .lw-moves li{display:flex;align-items:center;gap:7px}
 .lw-moves .dot{display:inline-block}
 .lw-t{min-width:0}
-.lw-t td.wrap{white-space:normal;min-width:180px}
+.lw-t td.lw-w{white-space:normal;min-width:180px}
 .lw-cut td{border-bottom:2px solid var(--ink-2)}
 .badge{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;padding:2px 6px}
 .badge.in{background:var(--good);color:var(--surface)} .badge.out{background:var(--bad);color:var(--surface)}
@@ -1918,7 +1918,8 @@ scatter("rangeQuad", DATA.rangeQuad, {
     document.getElementById("lwCards").innerHTML=big.map(f=>`
       <div class="lw-card">
         <div class="lw-top"><span class="lw-wk">Week ${f.week}</span><span class="lw-tag">${f.impact==="field"?"Playoff field":"Bye"}</span></div>
-        <div class="lw-game">${dot(f.key)}<b>${esc(nm(f.key))}</b> lost to ${esc(nm(f.opp))} ${f2(f.pf)}–${f2(f.pa)}</div>
+        <div class="lw-game">${dot(f.key)}<b>${esc(nm(f.key))}</b></div>
+        <div>lost to ${esc(nm(f.opp))}, ${f2(f.pf)}–${f2(f.pa)}</div>
         <div class="lw-fix">Start ${f.swaps.map(swapTxt).join(", and ")}: +${f1(f.gain)}, a win by ${f2(f.gain-f.margin)}.</div>
         <ul class="lw-moves">${f.moves.map(m=>`<li>${dot(m.key)}<span><b>${esc(nm(m.key))}</b> ${moveTxt(m)}</span></li>`).join("")}</ul>
       </div>`).join("");
@@ -1942,11 +1943,11 @@ scatter("rangeQuad", DATA.rangeQuad, {
     };
     document.getElementById("lwAll").innerHTML=`<thead><tr><th>Wk</th><th class="l">Team</th><th class="l">Lost to</th><th>By</th><th class="l">The fix</th><th>Gain</th><th class="l">Seeds that move</th></tr></thead><tbody>${
       L.flips.map(f=>`<tr><td>${f.week}</td><td class="l">${dot(f.key)}${nmCell(f.key)}</td><td class="l">${nmCell(f.opp)}</td><td>${f2(f.margin)}</td>
-        <td class="l wrap">${f.swaps.map(swapTxt).join("<br>")}</td><td>+${f1(f.gain)}</td><td class="l wrap">${eff(f)}</td></tr>`).join("")}</tbody>`;
+        <td class="l lw-w">${f.swaps.map(swapTxt).join("<br>")}</td><td>+${f1(f.gain)}</td><td class="l lw-w">${eff(f)}</td></tr>`).join("")}</tbody>`;
   }
   if((L.perfect||[]).length){
     document.getElementById("lwPerfSec").hidden=false;
-    document.getElementById("lwPerf").innerHTML=`<thead><tr><th class="l">Team</th><th>Played</th><th>Seed</th><th>Perfect</th><th>Seed</th><th>Bench pts</th><th>Fixable losses</th></tr></thead><tbody>${
+    document.getElementById("lwPerf").innerHTML=`<thead><tr><th class="l">Team</th><th>Played</th><th>Seed</th><th>Perfect</th><th>Seed</th><th>Bench</th><th>Fixable</th></tr></thead><tbody>${
       L.perfect.map(p=>`<tr${p.seed===N?' class="lw-cut"':''}><td class="l">${dot(p.key)}${nmCell(p.key)}</td><td>${rec(p.actual)}</td><td>${ord(p.seed)}</td>
         <td>${rec(p.perfect)}</td><td>${ord(p.perfectSeed)}</td><td>${f1(p.benchPts)}</td><td>${p.fixable}</td></tr>`).join("")}</tbody>`;
     const ap=L.allPerfect||[];
