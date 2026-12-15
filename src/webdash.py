@@ -28,6 +28,7 @@ from src.metrics import all_play, awards, efficiency, fun, luck, power_rankings,
 from src.metrics import draft as draft_grades
 from src.metrics import history as hist_metrics
 from src.history import HISTORY_PATH, load_history, load_players
+from src.bracket import build_bracket
 from src.simulate import simulate_playoff_odds
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
@@ -436,6 +437,13 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
             "count": float(highs.iloc[0]), "money": round(float(highs.iloc[0]) * prize),
         }
 
+    history = build_history(matchups, settings.raw.get("history"), deep_ctx={
+        "flex": settings.flex_eligibility, "non_start": list(settings.non_starting_slots),
+        "known_elig": ({str(k): str(v) for k, v in rosters.dropna(subset=["eligible_positions"])
+                       .drop_duplicates("player_key").set_index("player_key")["eligible_positions"].items()}
+                       if not rosters.empty else {}),
+        "live_txn": txn_data,
+    })
     return {
         "asOfWeek": latest,
         "generated": date.today().isoformat(),
@@ -460,14 +468,66 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
         "txns": txn_data,
         "tiles": tiles,
         "weeklyPrize": round(weekly_prize),
-        "history": build_history(matchups, settings.raw.get("history"), deep_ctx={
-            "flex": settings.flex_eligibility, "non_start": list(settings.non_starting_slots),
-            "known_elig": ({str(k): str(v) for k, v in rosters.dropna(subset=["eligible_positions"])
-                           .drop_duplicates("player_key").set_index("player_key")["eligible_positions"].items()}
-                           if not rosters.empty else {}),
-            "live_txn": txn_data,
-        }),
+        "history": history,
+        "bracket": bracket_payload(conn, matchups, all_rows, standings, settings, history),
     }
+
+
+def bracket_payload(conn: sqlite3.Connection, matchups: pd.DataFrame, all_rows: pd.DataFrame,
+                    standings: list[dict], settings: Settings, history: dict | None) -> dict | None:
+    """Playoffs tab bracket: seeds, games, odds, and a matchup sheet for
+    every seeded team (form, all-time head-to-head, playoff history).
+    Projected from current standings until the regular season is done."""
+    cfg = settings.playoffs
+    if int(cfg["num_playoff_teams"]) != 6 or int(cfg["num_byes"]) != 2 or matchups.empty:
+        return None
+    playoff_rows = pd.read_sql_query("SELECT * FROM matchups WHERE is_playoffs = 1", conn)
+    complete = bool(len(all_rows)) and bool((all_rows["is_complete"] == 1).all())
+    b = build_bracket(matchups, playoff_rows, weeks=tuple(int(w) for w in cfg["weeks"]),
+                      complete=complete, num_sims=settings.num_sims, random_seed=ODDS_RACE_SEED)
+    keys = [s["key"] for s in b["seeds"]]
+    by_key = {r["key"]: r for r in standings}
+    recent = settings.recent_weeks
+    sheet = {}
+    for k in keys:
+        g = matchups[matchups["team_key"] == k].sort_values("week")
+        res = list(g["result"])
+        streak = 0
+        for r in reversed(res):
+            if r != res[-1]:
+                break
+            streak += 1
+        sheet[k] = _round_map({
+            "record": by_key[k]["record"], "pf": by_key[k]["pf"], "ppg": by_key[k]["ppg"],
+            "recent": round(float(g["points_for"].tail(recent).mean()), 1),
+            "apPct": by_key[k]["apPct"], "sigma": round(float(g["points_for"].std(ddof=0)), 1),
+            "hi": round(float(g["points_for"].max()), 1), "lo": round(float(g["points_for"].min()), 1),
+            "streak": f"{res[-1]}{streak}" if res else "",
+        })
+    # All-time head-to-head and playoff history come from the History payload
+    # (manager ids), mapped back to this season's team keys.
+    mid_of, mgr = {}, {}
+    if history:
+        for m in history["managers"]:
+            if m.get("teamKey"):
+                mid_of[m["teamKey"]] = m["mid"]
+                mgr[m["teamKey"]] = {"playoffs": m["playoffs"], "finals": m["finals"], "titles": m["titles"],
+                                     "seasons": m["completed"]}
+    cells = (history or {}).get("h2h", {}).get("cells", {})
+    pairs = {}
+    for i, a in enumerate(keys):
+        for c in keys[i + 1:]:
+            this = matchups[(matchups["team_key"] == a) & (matchups["opp_key"] == c)].sort_values("week")
+            rec = cells.get(mid_of.get(a), {}).get(mid_of.get(c)) if a in mid_of and c in mid_of else None
+            pairs[f"{a}|{c}"] = {
+                "allTime": rec,
+                "season": [[int(r.week), round(float(r.points_for), 2), round(float(r.points_against), 2)]
+                           for r in this.itertuples()],
+            }
+    b["sheet"] = sheet
+    b["manager"] = mgr
+    b["pairs"] = pairs
+    return b
 
 
 def transaction_report(

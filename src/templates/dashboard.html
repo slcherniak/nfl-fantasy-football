@@ -50,6 +50,47 @@ h1{font-family:var(--display);font-weight:700;font-size:clamp(40px,7vw,58px);lin
 h2{font-family:var(--display);font-weight:700;font-size:26px;text-transform:uppercase;letter-spacing:.04em;margin:0}
 section{margin-top:40px}
 .sec-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:4px}
+.bk-wrap{position:relative;min-width:760px}
+.bk-wrap svg.bk-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.bk-col-h{position:absolute;top:0;font:700 14px var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.bk-col-h span{font:500 12px var(--body,inherit);letter-spacing:0;text-transform:none;margin-left:6px}
+.bk-game{box-sizing:border-box;position:absolute;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.bk-row{display:grid;grid-template-columns:22px 10px minmax(0,1fr) auto;gap:6px;align-items:center;height:42px;padding:0 10px;border-bottom:1px solid var(--grid)}
+.bk-row:last-child{border-bottom:0}
+.bk-row .sd{font-weight:700;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.bk-row .dt{width:10px;height:10px;border-radius:50%}
+.bk-row .tn{line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-row .tn small{display:block;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.bk-row .v{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bk-row .v small{font-weight:500;color:var(--muted);font-size:11.5px;margin-left:3px}
+.bk-row.win .tn{font-weight:700}.bk-row.lose{opacity:.5}
+.bk-row.tbd .tn{color:var(--muted);font-style:italic}
+.bk-lab{position:absolute;font-size:11.5px;color:var(--muted)}
+.bk-champ{box-sizing:border-box;position:absolute;border:2px solid var(--ink);border-radius:10px;padding:10px 12px;background:var(--surface)}
+.bk-champ h4{margin:0 0 8px;font:700 14px var(--display);letter-spacing:.06em;text-transform:uppercase}
+.bk-odds{display:grid;gap:6px}
+.bk-or{display:grid;grid-template-columns:10px minmax(0,1fr) 38px;gap:6px;align-items:center;font-size:13px}
+.bk-or .nm2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-or .bar{grid-column:2/3;height:6px;background:var(--grid);border-radius:3px;overflow:hidden}.bk-or .bar>div{height:100%;background:var(--ink-2);border-radius:3px}
+.bk-or .pv{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.pv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.pv-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.pv-hd{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:end;margin-bottom:8px}
+.pv-hd .r{text-align:right}
+.pv-hd b{display:block;font:700 20px/1.1 var(--display)}
+.pv-hd small{color:var(--muted);font-size:12px}
+.pv-wp{display:flex;height:22px;border-radius:5px;overflow:hidden;font-size:12.5px;font-weight:700;margin:4px 0 12px;gap:2px}
+.pv-wp div{display:flex;align-items:center;padding:0 8px;color:#fff;white-space:nowrap;min-width:44px}
+.pv-wp div:last-child{justify-content:flex-end}
+.pv-t{width:100%;min-width:0;border-collapse:collapse;font-size:14px;table-layout:fixed}
+.pv-t th{width:44%;white-space:normal;line-height:1.2}
+.bk-stack{display:grid;gap:14px;min-width:0}.bk-stack .bk-game,.bk-stack .bk-champ{position:static;width:auto}
+.bk-stack h5{margin:6px 0 0;font:700 14px var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.pv-t td,.pv-t th{padding:5px 4px;border-bottom:1px solid var(--grid);font-variant-numeric:tabular-nums}
+.pv-t th{font-weight:500;color:var(--muted);text-align:center;font-size:12.5px}
+.pv-t td.va{text-align:left;font-weight:600}.pv-t td.vb{text-align:right;font-weight:600}
+.pv-t td.up{font-weight:800}
+.pv-note{font-size:13.5px;color:var(--ink-2);margin:10px 0 0}
 .sec-sub{color:var(--ink-2);font-size:14.5px;margin:0 0 14px;max-width:68ch}
 .cardgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:22px 0 6px}
 .hist-bar{display:flex;gap:6px;overflow-x:auto;margin:18px 0 4px;padding-bottom:4px;scrollbar-width:thin}
@@ -277,6 +318,18 @@ html{-webkit-text-size-adjust:100%}
   <div class="sec-head"><h2>The Playoff Odds Race</h2></div>
   <p class="sec-sub">Playoff probability recomputed after every completed week, each time simulating the rest of the season 3,000 times from that point's records and scoring profiles.</p>
   <div class="chart-card"><div class="scrollwrap"><svg id="race"></svg></div></div>
+</section>
+
+<section data-tab="playoffs" id="bracketSec" hidden>
+  <div class="sec-head"><h2>The Bracket</h2></div>
+  <p class="sec-sub" id="bracketSub"></p>
+  <div class="chart-card"><div class="scrollwrap"><div id="bracket" class="bk-wrap"></div></div></div>
+</section>
+
+<section data-tab="playoffs" id="previewSec" hidden>
+  <div class="sec-head"><h2 id="previewH">Matchup Previews</h2></div>
+  <p class="sec-sub">Each game's win chance uses both teams' regular-season scoring average and spread. Bold marks the better number. Head-to-head counts every regular-season and playoff meeting since 2015.</p>
+  <div class="pv-grid" id="previews"></div>
 </section>
 
 <section class="duo" data-tab="playoffs">
@@ -1634,6 +1687,99 @@ scatter("rangeQuad", DATA.rangeQuad, {
   document.getElementById("recordBook").innerHTML=HI.records.map(recCard).join("");
 })();
 
+(function(){
+  const B=DATA.bracket; if(!B) return;
+  const esc=t=>String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const seedOf={}; B.seeds.forEach(x=>seedOf[x.key]=x.seed);
+  const R=B.rounds, wk=B.weeks;
+  document.getElementById("bracketSec").hidden=false;
+  // Once the regular season is over, leverage and seed odds have nothing left to say.
+  if(!(DATA.leverage||[]).length&&!(DATA.seedMatrix||[]).length){ const d=document.querySelector('.duo[data-tab="playoffs"]'); if(d) d.hidden=true; }
+  document.getElementById("bracketSub").textContent=(B.status==="set"
+    ?"Seeds are final: record first, points for breaks ties. The top two seeds sit out week "+wk[0]+". No reseeding: the 1 seed gets the winner of 4 v 5, the 2 seed the winner of 3 v 6."
+    :"Projected from today's standings (record, then points for). The top two seeds sit out week "+wk[0]+"; no reseeding.")+" Percentages are each team's chance to win that game.";
+  const box=document.getElementById("bracket");
+  const row=(k,g,side,ph)=>{
+    if(!k) return `<div class="bk-row tbd"><span class="sd"></span><span></span><span class="tn">${esc(ph)}</span><span class="v"></span></div>`;
+    const done=g&&g.winner, cls=done?(g.winner===k?"win":"lose"):"";
+    let v="";
+    if(g&&g.score) v=f1(g.score[side]);
+    else if(g&&g.pA!=null){ const a=Math.round(g.pA*100); v=(side?100-a:a)+"%"; }
+    return `<div class="bk-row ${cls}" data-k="${esc(k)}"><span class="sd">${seedOf[k]}</span><span class="dt" style="background:${cv(k)}"></span><span class="tn">${esc(short(k))}<small>${esc(nm(k))}</small></span><span class="v">${v}</span></div>`;};
+  const gameBox=(g,ph)=>`${row(g.a,g,0,ph[0])}${row(g.b,g,1,ph[1])}`;
+  function drawStack(){
+    const r1=R[0].games, r2=R[1].games, fin=R[2].games[0];
+    const g=(x,ph)=>`<div class="bk-game">${gameBox(x,ph)}</div>`;
+    box.style.width=""; box.style.height=""; box.classList.add("bk-stack");
+    box.innerHTML=`<h5>Round one · week ${wk[0]}</h5>${g(r1[0],["",""])}${g(r1[1],["",""])}`+
+      `<h5>Semifinals · week ${wk[1]}</h5>${g(r2[0],["","Winner of 4 v 5"])}${g(r2[1],["","Winner of 3 v 6"])}`+
+      `<h5>Final · week ${wk[2]}</h5>${g(fin,["Top-half winner","Bottom-half winner"])}`+champBox(0);
+    bindTips();
+  }
+  function bindTips(){
+    box.querySelectorAll("[data-k]").forEach(el=>{const k=el.dataset.k,o=B.odds[k],sh=B.sheet[k];
+      hover(el,`<b>${esc(seedOf[k])}. ${esc(nm(k))}</b><br>${esc(sh.record)} · ${f1(sh.ppg)} a game<br>Semis ${pct(o.semis)} · final ${pct(o.final)} · title ${pct(o.title)}`);});
+  }
+  function champBox(styleLeft){
+    const order=B.seeds.map(x=>x.key).sort((a,b)=>B.odds[b].title-B.odds[a].title), mx=Math.max(...order.map(k=>B.odds[k].title),.01);
+    const inner=B.champion?`<div style="display:flex;gap:8px;align-items:center;font:700 22px var(--display)"><span style="width:14px;height:14px;border-radius:50%;background:${cv(B.champion)}"></span>${esc(short(B.champion))}</div><div style="font-size:13px;color:var(--muted)">${esc(nm(B.champion))}</div>`
+      :`<div class="bk-odds">${order.map(k=>`<div class="bk-or" data-k="${esc(k)}"><span style="width:10px;height:10px;border-radius:50%;background:${cv(k)}"></span><span class="nm2">${esc(short(k))}</span><span class="pv">${pct(B.odds[k].title)}</span><span></span><span class="bar"><div style="width:${B.odds[k].title/mx*100}%"></div></span></div>`).join("")}</div>`;
+    return `<div class="bk-champ" ${styleLeft?`style="${styleLeft}"`:""}><h4>${B.champion?"Champion":"Title odds"}</h4>${inner}</div>`;
+  }
+  function draw(){
+    if(box.parentNode.clientWidth<640) return drawStack();
+    box.classList.remove("bk-stack");
+    const W=Math.max(box.parentNode.clientWidth,760), H=440, top=14, gap=26, cw=(W-gap*3)/4, gh=84;
+    const X=i=>i*(cw+gap);
+    const semiY=[top+40,top+250], r1Y=semiY.map(y=>y+42), finY=(semiY[0]+semiY[1])/2+20;
+    let h=["Round one","Semifinals","Final","Champion"].map((t,i)=>`<div class="bk-col-h" style="left:${X(i)}px;width:${cw}px">${t}${i<3?`<span>Week ${wk[i]}</span>`:""}</div>`).join("");
+    const r1=R[0].games, r2=R[1].games, fin=R[2].games[0];
+    const place=(g,x,y,ph,lab)=>`<div class="bk-game" style="left:${x}px;top:${y}px;width:${cw}px">${gameBox(g,ph)}</div><div class="bk-lab" style="left:${x}px;top:${y+gh+4}px">${lab}</div>`;
+    h+=place(r1[0],X(0),r1Y[0],["",""],"4 v 5");
+    h+=place(r1[1],X(0),r1Y[1],["",""],"3 v 6");
+    h+=place(r2[0],X(1),semiY[0],["","Winner of 4 v 5"],"1 seed v winner of 4 v 5");
+    h+=place(r2[1],X(1),semiY[1],["","Winner of 3 v 6"],"2 seed v winner of 3 v 6");
+    h+=place(fin,X(2),finY-gh/2,["Top-half winner","Bottom-half winner"],"Championship");
+    h+=champBox(`left:${X(3)}px;top:${finY-120}px;width:${cw}px`);
+    const L=(x1,y1,x2,y2)=>`M${x1},${y1}H${(x1+x2)/2}V${y2}H${x2}`;
+    let p="";
+    p+=L(X(0)+cw,r1Y[0]+gh/2,X(1),semiY[0]+gh*0.75);
+    p+=L(X(0)+cw,r1Y[1]+gh/2,X(1),semiY[1]+gh*0.75);
+    p+=L(X(1)+cw,semiY[0]+gh/2,X(2),finY-gh/4);
+    p+=L(X(1)+cw,semiY[1]+gh/2,X(2),finY+gh/4);
+    p+=`M${X(2)+cw},${finY}H${X(3)}`;
+    box.style.width=W+"px"; box.style.height=H+"px";
+    box.innerHTML=`<svg class="bk-lines" viewBox="0 0 ${W} ${H}"><path d="${p}" fill="none" stroke="var(--line)" stroke-width="2"/></svg>`+h;
+    bindTips();
+  }
+  const bro=new ResizeObserver(draw); bro.observe(box.parentNode);
+
+  // Matchup previews: the next round with both teams known and unplayed,
+  // else the latest round's results.
+  const ready=R.map(r=>r.games.filter(g=>g.a&&g.b));
+  let ri=ready.findIndex(gs=>gs.length&&gs.some(g=>!g.winner)); if(ri<0) ri=ready.map(gs=>gs.length>0).lastIndexOf(true);
+  if(ri<0) return;
+  document.getElementById("previewSec").hidden=false;
+  document.getElementById("previewH").textContent=`${R[ri].name}, week ${R[ri].week}`;
+  const pair=(a,b)=>{const p=B.pairs[a+"|"+b]; if(p) return p; const q=B.pairs[b+"|"+a]; if(!q) return null;
+    return {allTime:q.allTime?{w:q.allTime.l,l:q.allTime.w,t:q.allTime.t}:null, season:q.season.map(x=>[x[0],x[2],x[1]])};};
+  const card=g=>{const a=g.a,b=g.b,A=B.sheet[a],Bb=B.sheet[b],Ma=B.manager[a]||{},Mb=B.manager[b]||{},pr=pair(a,b);
+    const rows=[["Record",A.record,Bb.record,0],["Points a game",f1(A.ppg),f1(Bb.ppg),1],["Last 3 weeks",f1(A.recent),f1(Bb.recent),1],
+      ["All-play %",(A.apPct*100).toFixed(1),(Bb.apPct*100).toFixed(1),1],["Week-to-week spread",f1(A.sigma),f1(Bb.sigma),0],
+      ["High / low",f1(A.hi)+" / "+f1(A.lo),f1(Bb.hi)+" / "+f1(Bb.lo),0],["Streak",A.streak,Bb.streak,0],
+      ["Playoff trips",Ma.playoffs??"–",Mb.playoffs??"–",0],["Finals / titles",(Ma.finals??"–")+" / "+(Ma.titles??"–"),(Mb.finals??"–")+" / "+(Mb.titles??"–"),0]];
+    const tr=rows.map(([l,x,y,cmp])=>{let ua="",ub="";if(cmp&&+x!==+y){if(+x>+y)ua="up";else ub="up";}return `<tr><td class="va ${ua}">${esc(x)}</td><th>${l}</th><td class="vb ${ub}">${esc(y)}</td></tr>`;}).join("");
+    const at=pr&&pr.allTime?`${esc(short(a))} leads ${pr.allTime.w}-${pr.allTime.l}${pr.allTime.t?"-"+pr.allTime.t:""}`.replace(/leads (\d+)-(\d+)/,(m,w,l)=>+w<+l?`trails ${w}-${l}`:(+w===+l?`is even at ${w}-${l}`:m)):"";
+    const ss=pr&&pr.season.length?pr.season.map(x=>`week ${x[0]}, ${f1(x[1])}–${f1(x[2])}`).join("; "):"did not meet";
+    const res=g.score?`<p class="pv-note"><b>Final: ${esc(short(g.winner))}</b> ${f1(Math.max(...g.score))}–${f1(Math.min(...g.score))}</p>`:"";
+    const pa=g.pA??.5;
+    return `<div class="pv-card"><div class="pv-hd"><div><b>${seedOf[a]} ${esc(short(a))}</b><small>${esc(nm(a))}</small></div><div style="color:var(--muted);font-weight:700">v</div><div class="r"><b>${esc(short(b))} ${seedOf[b]}</b><small>${esc(nm(b))}</small></div></div>
+      <div class="pv-wp"><div style="flex:${pa};background:${cv(a)}">${Math.round(pa*100)}%</div><div style="flex:${1-pa};background:${cv(b)}">${100-Math.round(pa*100)}%</div></div>
+      <div class="scrollwrap"><table class="pv-t">${tr}</table></div>
+      <p class="pv-note">All-time: ${at||"first meeting"}. This season: ${ss}.</p>${res}</div>`;};
+  document.getElementById("previews").innerHTML=ready[ri].map(card).join("");
+})();
+
 /* ---- tabs ----
    Runs last so it can snapshot which sections hid themselves for lack of
    data and restore exactly that state when their tab shows. Elements
@@ -1668,6 +1814,7 @@ scatter("rangeQuad", DATA.rangeQuad, {
   nav.querySelectorAll("button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
   setTab((location.hash||"").replace("#",""));
 })();
+
 </script>
 </body>
 </html>
