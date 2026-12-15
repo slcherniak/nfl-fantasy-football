@@ -24,7 +24,7 @@ import pandas as pd
 
 from src import load
 from src.config import Settings
-from src.metrics import all_play, awards, efficiency, fun, luck, power_rankings, volatility
+from src.metrics import all_play, awards, efficiency, fun, lineup_whatif, luck, power_rankings, volatility
 from src.metrics import draft as draft_grades
 from src.metrics import history as hist_metrics
 from src.history import HISTORY_PATH, load_history, load_players
@@ -466,6 +466,10 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
         "seedMatrix": seed_matrix,
         "powerHistory": {"weeks": power_weeks, "ranks": power_ranks},
         "whatIf": what_if,
+        "lineupWhatIf": lineup_whatif.lineup_whatifs(
+            matchups, rosters, eff_weekly, settings.flex_eligibility, settings.non_starting_slots,
+            int(playoff_cfg["num_playoff_teams"]), int(playoff_cfg.get("num_byes", 2)),
+        ) if not eff_weekly.empty else {},
         "draftCard": draft_card,
         "warRoom": war_room,
         "txns": txn_data,

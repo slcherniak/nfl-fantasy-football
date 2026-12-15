@@ -170,7 +170,15 @@ def parse_matchups(
     return rows
 
 
-_TEAM_POS_RE = re.compile(r"\b[A-Za-z]{2,3}\s*-\s*([A-Z]{1,3}(?:,[A-Z]{1,3})*)\b")
+# "Ari - RB", "LAR - RB,WR". The captured list is limited to real positions:
+# Yahoo's injury tags look the same ("IR-R" = injured reserve, designated to
+# return) and once came first in the cell, storing players as position "R".
+_POS = r"(?:QB|RB|WR|TE|K|DEF)"
+_TEAM_POS_RE = re.compile(rf"\b[A-Za-z]{{2,3}}\s*-\s*({_POS}(?:,{_POS})*)\b")
+# Team defenses link to /nfl/teams/<slug>/ and have no numeric id. Yahoo shows
+# them as "Browns" one week and "Cleveland" the next, so the key comes from
+# the link, not the label.
+_TEAM_LINK_RE = re.compile(r"/nfl/teams/([^/?#]+)")
 
 
 def parse_roster(soup: BeautifulSoup, team_key: str, week: int) -> list[dict[str, Any]]:
@@ -189,8 +197,15 @@ def parse_roster(soup: BeautifulSoup, team_key: str, week: int) -> list[dict[str
                 continue
             name_link = player_td.select_one("a[href*='/players/'], a[href*='sports.yahoo.com']")
             name = name_link.get_text(strip=True) if name_link else cell_text.split(" Player Note")[0]
-            key_match = re.search(r"/players/(\d+)", name_link["href"]) if name_link else None
-            player_key = key_match.group(1) if key_match else re.sub(r"\W+", "-", name.lower())
+            href = name_link["href"] if name_link else ""
+            key_match = re.search(r"/players/(\d+)", href)
+            team_match = _TEAM_LINK_RE.search(href)
+            if key_match:
+                player_key = key_match.group(1)
+            elif team_match:
+                player_key = "team:" + team_match.group(1).lower()
+            else:
+                player_key = re.sub(r"\W+", "-", name.lower())
 
             pos_match = _TEAM_POS_RE.search(cell_text)
             eligible = pos_match.group(1).split(",") if pos_match else []
@@ -267,12 +282,12 @@ def fetch_rosters_for_week(scraper: YahooScraper, conn: sqlite3.Connection, week
     for team_id in team_ids:
         soup = scraper.get(f"/{team_id}?week={week}")
         rows = parse_roster(soup, str(team_id), week)
-        # Hand-entered rows (keyed 'manual:...' when scraping was blocked)
-        # give way to the real lineup once it can be scraped.
-        conn.execute(
-            "DELETE FROM rosters WHERE week = ? AND team_key = ? AND player_key LIKE 'manual:%'",
-            (week, str(team_id)),
-        )
+        # The page is the whole lineup for that team-week, so it replaces what
+        # was stored: hand-entered 'manual:...' rows, and rows a re-scrape no
+        # longer shows (a player keyed differently last time would otherwise
+        # linger and count twice). An empty parse leaves the stored rows alone.
+        if rows:
+            conn.execute("DELETE FROM rosters WHERE week = ? AND team_key = ?", (week, str(team_id)))
         total += models.upsert(conn, "rosters", rows, ["week", "team_key", "player_key"])
     logger.info("Week %d: upserted %d roster rows (scraped)", week, total)
     return total
