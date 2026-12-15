@@ -73,6 +73,12 @@ def _eligible_for(slot: str, eligible: set[str], flex: dict[str, list[str]]) -> 
     return slot in eligible
 
 
+def _pts(v) -> float:
+    """Blank points (bye, inactive) count as 0. NaN is truthy, so `v or 0`
+    let a blank through, and a NaN gain then froze the week's best swap."""
+    return 0.0 if v is None or pd.isna(v) else float(v)
+
+
 def bench_crimes(
     rosters: pd.DataFrame,
     flex: dict[str, list[str]],
@@ -87,10 +93,10 @@ def bench_crimes(
         bench = group[group["slot"] == "BN"]  # IR stashes aren't start/sit calls
         best = None
         for b in bench.itertuples():
-            b_pts = float(b.points or 0)
+            b_pts = _pts(b.points)
             b_elig = set(p for p in str(b.eligible_positions or "").split(",") if p)
             for s in starters.itertuples():
-                s_pts = float(s.points or 0)
+                s_pts = _pts(s.points)
                 if b_pts <= s_pts or not _eligible_for(s.slot, b_elig, flex):
                     continue
                 gain = b_pts - s_pts

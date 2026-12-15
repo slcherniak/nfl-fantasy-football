@@ -134,7 +134,49 @@ class TestParseRoster:
         assert dst["slot"] == "DEF"
         assert dst["eligible_positions"] == "DEF"
         assert dst["points"] == pytest.approx(13.00)
-        assert dst["player_key"] == "jaguars"          # slug fallback (no numeric id)
+        assert dst["player_key"] == "team:jax"         # from the team link, not the label
+
+    def test_injury_tag_is_not_a_position(self):
+        """'IR-R' (injured reserve, designated to return) sits before the
+        team-position text and once parsed as position 'R'."""
+        html = """<table id="statTable0"><tbody><tr><td class="pos">RB</td>
+          <td class="player"><a href="https://sports.yahoo.com/nfl/players/42625">Jeremiyah Love</a>
+            IR-R Player Note Ari - RB Bye</td><td class="pts">2.20</td></tr></tbody></table>"""
+        row = parse_roster(soup_of(html), team_key="1", week=1)[0]
+        assert (row["position"], row["eligible_positions"]) == ("RB", "RB")
+
+    def test_defense_key_ignores_label(self):
+        """Yahoo labels a defense 'Browns' one scrape and 'Cleveland' the
+        next; both must land on one key."""
+        def page(label):
+            return soup_of(f"""<table id="statTable2"><tbody><tr><td class="pos">DEF</td>
+              <td class="player"><a href="https://sports.yahoo.com/nfl/teams/cleveland/">{label}</a>
+                No new player Notes Cle - DEF Final</td><td class="pts">9.00</td></tr></tbody></table>""")
+        keys = {parse_roster(page(lbl), "1", 4)[0]["player_key"] for lbl in ("Browns", "Cleveland")}
+        assert keys == {"team:cleveland"}
+
+    def test_rescrape_replaces_the_team_week(self, tmp_path):
+        """A re-scrape is the whole lineup: rows it no longer shows go, other
+        team-weeks stay, and an empty parse deletes nothing."""
+        from src import models
+        from src.scrape import fetch_rosters_for_week
+
+        conn = models.connect(tmp_path / "t.db")
+        conn.execute("INSERT INTO teams (team_key, team_id, name) VALUES ('1', 1, 'A')")
+        stale = {"team_key": "1", "player_key": "browns", "player_name": "Browns",
+                 "position": "DEF", "eligible_positions": "DEF", "slot": "DEF", "points": 9.0}
+        models.upsert(conn, "rosters", [dict(stale, week=1), dict(stale, week=2)],
+                      ["week", "team_key", "player_key"])
+
+        class Stub:
+            def __init__(self, html): self.html = html
+            def get(self, path): return soup_of(self.html)
+
+        fetch_rosters_for_week(Stub(ROSTER_HTML), conn, 1)
+        fetch_rosters_for_week(Stub("<html></html>"), conn, 2)
+        keys = {(w, k) for w, k in conn.execute("SELECT week, player_key FROM rosters")}
+        assert (1, "browns") not in keys and (1, "team:jax") in keys
+        assert (2, "browns") in keys
 
     def test_scrape_replaces_hand_entered_rows(self, tmp_path):
         """Rows keyed 'manual:...' (entered while scraping was blocked) are

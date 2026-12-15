@@ -86,6 +86,22 @@ class TestBenchCrimes:
         crimes = fun.bench_crimes(pd.DataFrame(rows), {"W/R/T": ["WR", "RB", "TE"]})
         assert crimes.iloc[0]["gain"] == pytest.approx(12.0)  # TE fits the flex
 
+    def test_blank_points_do_not_hide_the_real_swap(self):
+        """Regression: a bench player with no points (bye) listed first made a
+        NaN gain stick as the week's 'best' swap and hid the real one."""
+        nan = float("nan")
+        rows = [
+            {"week": 1, "team_key": "A", "player_key": "s1", "player_name": "Starter WR",
+             "position": "WR", "eligible_positions": "WR", "slot": "WR", "points": 2.0},
+            {"week": 1, "team_key": "A", "player_key": "b0", "player_name": "Bye WR",
+             "position": "WR", "eligible_positions": "WR", "slot": "BN", "points": nan},
+            {"week": 1, "team_key": "A", "player_key": "b1", "player_name": "Bench WR",
+             "position": "WR", "eligible_positions": "WR", "slot": "BN", "points": 14.0},
+        ]
+        crimes = fun.bench_crimes(pd.DataFrame(rows), {"W/R/T": ["WR", "RB", "TE"]})
+        assert crimes.iloc[0]["benched"] == "Bench WR"
+        assert crimes.iloc[0]["gain"] == pytest.approx(12.0)
+
 
 DRAFT_HTML = """
 <table><tr><td colspan="3">Round 1</td></tr>

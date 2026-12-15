@@ -61,6 +61,7 @@ idempotent and doubles as the Thursday stat-correction refresh.
 | `src/load.py` | SQLite → DataFrames |
 | `src/metrics/` | all_play, luck, power_rankings, efficiency, volatility, sos, awards |
 | `src/simulate.py` | Monte Carlo playoff odds (fixed 6-team bracket, no reseed) |
+| `src/metrics/lineup_whatif.py` | Film Room What-If tab: losses a start/sit call would have won (smallest 1- or 2-swap fix), seeds each would move, points-for tiebreak swings, perfect-lineup records |
 | `src/bracket.py` | playoff bracket for the Film Room Playoffs tab: seeds, games, exact single-game win chance, round/title odds holding played results fixed |
 | `src/report.py` | metric outputs → presentation tables per tab |
 | `src/charts.py` | native Sheets chart specs for the Charts tab (validated palette) |
@@ -127,7 +128,12 @@ color all season).
 7. **Test the metrics.** `tests/test_metrics.py` asserts exact hand-computed
    values on a fixture league; CI refuses to publish if tests fail. Any new
    metric needs fixture-exact tests before it ships.
-8. **Playoff-week placeholders:** weeks 15–17 show TBD matchups until seeds
+8. **Roster rows are replaced per team-week, not merged.** A re-scrape
+   deletes that team-week's rows first. Defenses are keyed `team:<slug>`
+   from their link because Yahoo labels them "Browns" one week and
+   "Cleveland" the next, and injury tags like `IR-R` look like a
+   team-position pair, so the position regex only accepts real positions.
+9. **Playoff-week placeholders:** weeks 15–17 show TBD matchups until seeds
    are set; the parser skips list items without two team links.
 
 ## Confirmed at runtime (Sept 2026)
