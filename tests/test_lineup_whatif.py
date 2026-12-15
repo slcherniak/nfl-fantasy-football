@@ -14,6 +14,7 @@ from tests.test_metrics import make_row
 
 FLEX = {"W/R/T": ["WR", "RB", "TE"]}
 NON_START = ("BN", "IR")
+SLOTS = {"WR": 1, "RB": 1, "TE": 1}
 
 
 def _p(week, team, name, pos, slot, pts):
@@ -40,12 +41,7 @@ def league():
         # D wk2 (a win): +20 on the bench, enough to pass B on points for.
         _p(2, "D", "T1", "TE", "TE", 1), _p(2, "D", "T2", "TE", "BN", 21),
     ])
-    eff = pd.DataFrame([
-        {"week": 1, "team_key": "A", "actual_points": 30.0, "optimal_points": 35.0},
-        {"week": 2, "team_key": "A", "actual_points": 8.0, "optimal_points": 13.0},
-        {"week": 2, "team_key": "D", "actual_points": 1.0, "optimal_points": 21.0},
-    ])
-    return lw.lineup_whatifs(m, rosters, eff, FLEX, NON_START, num_playoff=2, num_byes=1)
+    return lw.lineup_whatifs(m, rosters, SLOTS, FLEX, NON_START, num_playoff=2, num_byes=1)
 
 
 def test_seeds(league):
@@ -106,3 +102,15 @@ def test_smallest_fix_prefers_smallest_single_swap():
     # a pair may not reuse a player
     assert lw.smallest_fix([{"benched": "a", "started": "x", "gain": 3.0},
                             {"benched": "a", "started": "y", "gain": 3.0}], 5.0) is None
+
+
+def test_blank_starter_takes_the_official_remainder():
+    """One blank starter on a 100-point official score whose other starter
+    has 60: the blank is 40, so a 30-point bench player is no upgrade."""
+    m = pd.DataFrame([make_row(1, "A", "B", 100, 90, "W"), make_row(1, "B", "A", 90, 100, "L")])
+    r = pd.DataFrame([_p(1, "A", "QB1", "WR", "WR", float("nan")), _p(1, "A", "R", "RB", "RB", 60),
+                      _p(1, "A", "QB2", "WR", "BN", 30)])
+    fixed = lw.reconcile(r, m, NON_START)
+    assert fixed.loc[fixed["player_name"] == "QB1", "points"].item() == pytest.approx(40.0)
+    out = lw.lineup_whatifs(m, r, SLOTS, FLEX, NON_START, num_playoff=1, num_byes=1)
+    assert {p["key"]: p["benchPts"] for p in out["perfect"]}["A"] == 0.0

@@ -467,9 +467,9 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
         "powerHistory": {"weeks": power_weeks, "ranks": power_ranks},
         "whatIf": what_if,
         "lineupWhatIf": lineup_whatif.lineup_whatifs(
-            matchups, rosters, eff_weekly, settings.flex_eligibility, settings.non_starting_slots,
+            matchups, rosters, settings.roster_slots, settings.flex_eligibility, settings.non_starting_slots,
             int(playoff_cfg["num_playoff_teams"]), int(playoff_cfg.get("num_byes", 2)),
-        ) if not eff_weekly.empty else {},
+        ) if not rosters.empty else {},
         "draftCard": draft_card,
         "warRoom": war_room,
         "txns": txn_data,

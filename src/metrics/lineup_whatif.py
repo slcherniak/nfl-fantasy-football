@@ -19,7 +19,26 @@ from itertools import combinations
 import pandas as pd
 
 from src.bracket import seed_order
+from src.metrics.efficiency import weekly_efficiency
 from src.metrics.fun import _eligible_for, _pts
+
+
+def reconcile(rosters: pd.DataFrame, matchups: pd.DataFrame, non_starting) -> pd.DataFrame:
+    """Yahoo sometimes leaves one starter's points blank on the team page
+    though the game counted them. When exactly one starter is blank and the
+    official score is higher than the rest of the lineup, the difference is
+    his. Otherwise he'd read as 0 and every bench player would look better."""
+    r = rosters.copy()
+    official = matchups.set_index(["week", "team_key"])["points_for"]
+    for (w, k), g in r.groupby(["week", "team_key"]):
+        if (w, k) not in official.index:
+            continue
+        st = g[~g["slot"].isin(non_starting)]
+        blank = st[st["points"].isna()]
+        gap = float(official.loc[(w, k)]) - float(st["points"].sum())
+        if len(blank) == 1 and gap > 0.005:
+            r.loc[blank.index, "points"] = round(gap, 2)
+    return r
 
 
 def legal_swaps(group: pd.DataFrame, flex: dict[str, list[str]],
@@ -73,7 +92,7 @@ def _record(m: pd.DataFrame, key: str) -> dict:
     return {"w": int((r == "W").sum()), "l": int((r == "L").sum()), "t": int((r == "T").sum())}
 
 
-def lineup_whatifs(matchups: pd.DataFrame, rosters: pd.DataFrame, eff_weekly: pd.DataFrame,
+def lineup_whatifs(matchups: pd.DataFrame, rosters: pd.DataFrame, slots: dict[str, int],
                    flex: dict[str, list[str]], non_starting, num_playoff: int = 6,
                    num_byes: int = 2) -> dict:
     """Fixable losses and what each would have done to the seeds, the
@@ -82,7 +101,7 @@ def lineup_whatifs(matchups: pd.DataFrame, rosters: pd.DataFrame, eff_weekly: pd
     if m.empty or rosters.empty:
         return {}
     weeks = set(int(w) for w in m["week"].unique())
-    r = rosters[rosters["week"].isin(weeks)]
+    r = reconcile(rosters[rosters["week"].isin(weeks)], m, non_starting)
     groups = {(int(w), k): g for (w, k), g in r.groupby(["week", "team_key"])}
     swaps = {wk: legal_swaps(g, flex, non_starting) for wk, g in groups.items()}
 
@@ -134,10 +153,8 @@ def lineup_whatifs(matchups: pd.DataFrame, rosters: pd.DataFrame, eff_weekly: pd
 
     # Perfect lineups: one team at a time, then everyone at once.
     bench = {}
-    if not eff_weekly.empty:
-        e = eff_weekly[eff_weekly["week"].isin(weeks)]
-        for row in e.itertuples():
-            bench[(int(row.week), row.team_key)] = max(0.0, float(row.optimal_points - row.actual_points))
+    for row in weekly_efficiency(r, slots, flex, non_starting).itertuples():
+        bench[(int(row.week), row.team_key)] = max(0.0, float(row.optimal_points - row.actual_points))
     perfect = []
     for k in base:
         mine = {wk: v for wk, v in bench.items() if wk[1] == k}
