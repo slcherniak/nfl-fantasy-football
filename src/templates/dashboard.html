@@ -91,6 +91,19 @@ section{margin-top:40px}
 .pv-t td.va{text-align:left;font-weight:600}.pv-t td.vb{text-align:right;font-weight:600}
 .pv-t td.up{font-weight:800}
 .pv-note{font-size:13.5px;color:var(--ink-2);margin:10px 0 0}
+.mn-total{font-size:15px;color:var(--ink-2);margin-bottom:10px}.mn-total b{font:700 30px var(--display);color:var(--ink);margin-right:6px}
+.mn-bar{display:flex;gap:2px;height:16px;border-radius:5px;overflow:hidden;margin-bottom:12px}
+.mn-bar div:nth-child(1){background:var(--muted)}.mn-bar div:nth-child(2){background:var(--ink-2)}.mn-bar div:nth-child(3){background:var(--line)}.mn-bar div:nth-child(4){background:var(--ink)}
+.mn-rows{display:grid;gap:8px}.mn-r{display:flex;justify-content:space-between;gap:12px;align-items:baseline;border-bottom:1px solid var(--grid);padding-bottom:6px}
+.mn-r small{display:block;font-size:12px;color:var(--muted)}.mn-r b{font-variant-numeric:tabular-nums}
+.mn-t th{text-align:right}.mn-t td{text-align:right}.mn-t th.l,.mn-t td.va{text-align:left}
+.mn-t td .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0}
+.sk-wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;align-items:center}
+.sk-col{display:grid;gap:8px}
+.sk-col h5{margin:0;font:700 14px var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.sk-col .bk-game,.sk-col .bk-champ{position:static;width:auto;box-sizing:border-box}
+.bk-lab2{font-size:11.5px;color:var(--muted);margin:-4px 0 6px}
+@media(max-width:760px){.sk-wrap{grid-template-columns:minmax(0,1fr)}}
 .sec-sub{color:var(--ink-2);font-size:14.5px;margin:0 0 14px;max-width:68ch}
 .cardgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:22px 0 6px}
 .hist-bar{display:flex;gap:6px;overflow-x:auto;margin:18px 0 4px;padding-bottom:4px;scrollbar-width:thin}
@@ -330,6 +343,19 @@ html{-webkit-text-size-adjust:100%}
   <div class="sec-head"><h2 id="previewH">Matchup Previews</h2></div>
   <p class="sec-sub">Each game's win chance uses both teams' regular-season scoring average and spread. Bold marks the better number. Head-to-head counts every regular-season and playoff meeting since 2015.</p>
   <div class="pv-grid" id="previews"></div>
+</section>
+
+<section data-tab="playoffs" id="moneySec" hidden>
+  <div class="sec-head"><h2>The Money</h2></div>
+  <p class="sec-sub">Where the buy-in goes, and what each playoff team can still win. Expected = title odds × champion's share + odds of losing the final × runner-up's share.</p>
+  <div class="duo mn-duo"><div class="chart-card" id="moneyPool"></div><div class="chart-card"><div class="scrollwrap" id="moneyLeft"></div></div></div>
+</section>
+
+<section data-tab="playoffs" id="sackoSec" hidden>
+  <div class="sec-head"><h2>The Sacko</h2></div>
+  <p class="sec-sub">The loser's bracket. Seeds 9–12 play in week 15; the two losers meet in week 16, and that loser finishes last. Percentages are each team's chance to win the game.</p>
+  <div class="chart-card"><div id="sackoBracket" class="sk-wrap"></div><p class="sec-sub" id="sackoNote" style="margin:12px 0 0"></p></div>
+  <div class="pv-grid" id="sackoCards" style="margin-top:16px"></div>
 </section>
 
 <section class="duo" data-tab="playoffs">
@@ -1758,9 +1784,6 @@ scatter("rangeQuad", DATA.rangeQuad, {
   // else the latest round's results.
   const ready=R.map(r=>r.games.filter(g=>g.a&&g.b));
   let ri=ready.findIndex(gs=>gs.length&&gs.some(g=>!g.winner)); if(ri<0) ri=ready.map(gs=>gs.length>0).lastIndexOf(true);
-  if(ri<0) return;
-  document.getElementById("previewSec").hidden=false;
-  document.getElementById("previewH").textContent=`${R[ri].name}, week ${R[ri].week}`;
   const pair=(a,b)=>{const p=B.pairs[a+"|"+b]; if(p) return p; const q=B.pairs[b+"|"+a]; if(!q) return null;
     return {allTime:q.allTime?{w:q.allTime.l,l:q.allTime.w,t:q.allTime.t}:null, season:q.season.map(x=>[x[0],x[2],x[1]])};};
   const card=g=>{const a=g.a,b=g.b,A=B.sheet[a],Bb=B.sheet[b],Ma=B.manager[a]||{},Mb=B.manager[b]||{},pr=pair(a,b);
@@ -1777,7 +1800,52 @@ scatter("rangeQuad", DATA.rangeQuad, {
       <div class="pv-wp"><div style="flex:${pa};background:${cv(a)}">${Math.round(pa*100)}%</div><div style="flex:${1-pa};background:${cv(b)}">${100-Math.round(pa*100)}%</div></div>
       <div class="scrollwrap"><table class="pv-t">${tr}</table></div>
       <p class="pv-note">All-time: ${at||"first meeting"}. This season: ${ss}.</p>${res}</div>`;};
-  document.getElementById("previews").innerHTML=ready[ri].map(card).join("");
+  if(ri>=0){
+    document.getElementById("previewSec").hidden=false;
+    document.getElementById("previewH").textContent=`${R[ri].name}, week ${R[ri].week}`;
+    document.getElementById("previews").innerHTML=ready[ri].map(card).join("");
+  }
+
+  /* ---- the money ---- */
+  const P=B.prizes;
+  if(P){
+    document.getElementById("moneySec").hidden=false;
+    const won=k=>(DATA.standings.find(r=>r.key===k)||{}).winnings||0;
+    const parts=[["Weekly top scores",P.weeklyTotal,`${P.weeklyWeeks} weeks × $${P.weekly}`],["Regular-season pot",P.season,P.seasonWinner?`Won by ${esc(nm(P.seasonWinner))}`:"Best record after week "+P.weeklyWeeks],
+      ["Runner-up",P.runnerUp,"Loses the final"],["Champion",P.champion,"Whatever is left of the pool"]];
+    document.getElementById("moneyPool").innerHTML=`<div class="mn-total"><b>$${P.pool.toLocaleString()}</b> pool · ${DATA.teams.length} teams × $${P.buyIn}</div>`+
+      `<div class="mn-bar">${parts.map(([l,v])=>`<div style="flex:${v}" title="${l}: $${v.toLocaleString()}"></div>`).join("")}</div>`+
+      `<div class="mn-rows">${parts.map(([l,v,d])=>`<div class="mn-r"><span>${l}<small>${d}</small></span><b>$${v.toLocaleString()}</b></div>`).join("")}</div>`;
+    const keys=B.seeds.map(x=>x.key).sort((a,b)=>(B.odds[b].title*P.champion+(B.odds[b].final-B.odds[b].title)*P.runnerUp)-(B.odds[a].title*P.champion+(B.odds[a].final-B.odds[a].title)*P.runnerUp));
+    document.getElementById("moneyLeft").innerHTML=`<table class="pv-t mn-t"><thead><tr><th class="l">Team</th><th>Won so far</th><th>Final</th><th>Title</th><th>Expected from here</th></tr></thead><tbody>${keys.map(k=>{const o=B.odds[k],ev=o.title*P.champion+(o.final-o.title)*P.runnerUp;
+      return `<tr><td class="va"><span class="dot" style="background:${cv(k)}"></span>${esc(short(k))}</td><td>$${won(k)}</td><td>${pct(o.final)}</td><td>${pct(o.title)}</td><td><b>$${Math.round(ev).toLocaleString()}</b></td></tr>`;}).join("")}</tbody></table>`;
+  }
+
+  /* ---- the Sacko ---- */
+  const SK=B.sackoBracket;
+  if(SK){
+    SK.seeds.forEach(x=>seedOf[x.key]=x.seed);
+    document.getElementById("sackoSec").hidden=false;
+    const r15=SK.rounds[0].games, sg=SK.rounds[1].games[0], sb=document.getElementById("sackoBracket");
+    const srow=(k,g,side,ph)=>{
+      if(!k) return `<div class="bk-row tbd"><span class="sd"></span><span></span><span class="tn">${esc(ph)}</span><span class="v"></span></div>`;
+      const cls=g&&g.winner?(g.winner===k?"win":"lose"):"";
+      let v=""; if(g&&g.score) v=f1(g.score[side]); else if(g&&g.pA!=null){const a=Math.round(g.pA*100); v=(side?100-a:a)+"%";}
+      return `<div class="bk-row ${cls}" data-k="${esc(k)}"><span class="sd">${seedOf[k]}</span><span class="dt" style="background:${cv(k)}"></span><span class="tn">${esc(short(k))}<small>${esc(nm(k))}</small></span><span class="v">${v}</span></div>`;};
+    const sgame=(g,ph)=>`<div class="bk-game">${srow(g.a,g,0,ph[0])}${srow(g.b,g,1,ph[1])}</div>`;
+    const order=SK.seeds.map(x=>x.key).filter(k=>SK.sackoOdds[k]>0||SK.sacko===k).sort((a,b)=>SK.sackoOdds[b]-SK.sackoOdds[a]), mx=Math.max(...order.map(k=>SK.sackoOdds[k]),.01);
+    const last=SK.sacko?`<div style="display:flex;gap:8px;align-items:center;font:700 22px var(--display)"><span style="width:14px;height:14px;border-radius:50%;background:${cv(SK.sacko)}"></span>${esc(short(SK.sacko))}</div><div style="font-size:13px;color:var(--muted)">${esc(nm(SK.sacko))} finishes 12th</div>`
+      :`<div class="bk-odds">${order.map(k=>`<div class="bk-or" data-k="${esc(k)}"><span style="width:10px;height:10px;border-radius:50%;background:${cv(k)}"></span><span class="nm2">${esc(short(k))}</span><span class="pv">${pct(SK.sackoOdds[k])}</span><span></span><span class="bar"><div style="width:${SK.sackoOdds[k]/mx*100}%"></div></span></div>`).join("")}</div>`;
+    sb.innerHTML=`<div class="sk-col"><h5>Week ${SK.rounds[0].week} · losers drop</h5>${sgame(r15[0],["",""])}<div class="bk-lab2">9 v 12</div>${sgame(r15[1],["",""])}<div class="bk-lab2">10 v 11</div></div>`+
+      `<div class="sk-col"><h5>Week ${SK.rounds[1].week} · last-place game</h5>${sgame(sg,["Loser of 9 v 12","Loser of 10 v 11"])}<div class="bk-lab2">Loser finishes 12th</div></div>`+
+      `<div class="sk-col"><h5>${SK.sacko?"The Sacko":"Sacko odds"}</h5><div class="bk-champ sk-box">${last}</div></div>`;
+    sb.querySelectorAll("[data-k]").forEach(el=>{const k=el.dataset.k,sh=B.sheet[k];
+      hover(el,`<b>${esc(seedOf[k])}. ${esc(nm(k))}</b><br>${esc(sh.record)} · ${f1(sh.ppg)} a game<br>Sacko odds ${pct(SK.sackoOdds[k])}`);});
+    const seven=SK.seeds.filter(x=>x.seed<=8).map(x=>`${x.seed} ${esc(short(x.key))}`).join(" and ");
+    document.getElementById("sackoNote").textContent=`Week-${SK.rounds[0].week} winners are safe: they play ${seven.replace(/<[^>]+>/g,"")} in week ${SK.rounds[1].week}, and the 7th-place game is week ${SK.rounds[2].week}.`;
+    const ready15=r15.filter(g=>g.a&&g.b);
+    document.getElementById("sackoCards").innerHTML=ready15.map(card).join("");
+  }
 })();
 
 /* ---- tabs ----

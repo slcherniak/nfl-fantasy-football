@@ -28,7 +28,7 @@ from src.metrics import all_play, awards, efficiency, fun, luck, power_rankings,
 from src.metrics import draft as draft_grades
 from src.metrics import history as hist_metrics
 from src.history import HISTORY_PATH, load_history, load_players
-from src.bracket import build_bracket
+from src.bracket import build_bracket, build_sacko, prize_pool
 from src.simulate import simulate_playoff_odds
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
@@ -502,7 +502,9 @@ def bracket_payload(conn: sqlite3.Connection, matchups: pd.DataFrame, all_rows: 
     complete = bool(len(all_rows)) and bool((all_rows["is_complete"] == 1).all())
     b = build_bracket(matchups, playoff_rows, weeks=tuple(int(w) for w in cfg["weeks"]),
                       complete=complete, num_sims=settings.num_sims, random_seed=ODDS_RACE_SEED)
-    keys = [s["key"] for s in b["seeds"]]
+    sacko = build_sacko(matchups, playoff_rows, weeks=tuple(int(w) for w in cfg["weeks"]),
+                        num_sims=settings.num_sims, random_seed=ODDS_RACE_SEED)
+    keys = [s["key"] for s in b["seeds"]] + ([s["key"] for s in sacko["seeds"]] if sacko else [])
     by_key = {r["key"]: r for r in standings}
     recent = settings.recent_weeks
     sheet = {}
@@ -544,6 +546,14 @@ def bracket_payload(conn: sqlite3.Connection, matchups: pd.DataFrame, all_rows: 
     b["sheet"] = sheet
     b["manager"] = mgr
     b["pairs"] = pairs
+    b["sackoBracket"] = sacko
+    lg = settings.raw.get("league", {})
+    if lg.get("buy_in"):
+        b["prizes"] = prize_pool(float(lg["buy_in"]), int(len(standings)), float(lg.get("weekly_prize", 0)),
+                                 int(all_rows["week"].nunique()), float(lg.get("season_prize", 0)),
+                                 float(lg.get("runner_up_prize", 0)),
+                                 float(lg["champion_prize"]) if lg.get("champion_prize") is not None else None)
+        b["prizes"]["seasonWinner"] = standings[0]["key"] if complete else None
     # Once the field is set, the standings' playoff/title columns read from
     # the bracket instead of going blank (no regular-season games left to sim).
     if complete:
