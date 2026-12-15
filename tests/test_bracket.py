@@ -73,3 +73,53 @@ def test_results_carry_forward_and_fix_odds():
     assert done["champion"] == "E"
     assert done["rounds"][2]["games"][0]["score"] == [101.0, 99.0]
     assert done["odds"]["E"]["title"] == 1.0 and done["odds"]["B"]["final"] == 1.0 and done["odds"]["A"]["final"] == 0.0
+
+
+def test_season_pot_goes_to_the_top_record_only_when_the_season_is_done():
+    from src.webdash import apply_season_pot
+    rows = [{"key": "6", "winnings": 160}, {"key": "8", "winnings": 80}, {"key": "1", "winnings": 0}]
+    apply_season_pot(rows, 300, season_done=False)
+    assert [r["winnings"] for r in rows] == [160, 80, 0] and all(r["seasonPot"] == 0 for r in rows)
+    rows = [{"key": "6", "winnings": 160}, {"key": "8", "winnings": 80}, {"key": "1", "winnings": 0}]
+    apply_season_pot(rows, 300, season_done=True)
+    assert rows[0] == {"key": "6", "winnings": 460, "weeklyWinnings": 160, "seasonPot": 300}
+    assert rows[1]["winnings"] == 80 and rows[1]["seasonPot"] == 0
+
+
+def _twelve_team_league():
+    """12 teams, one week each vs a filler, scores 200..90 so seeds follow letters."""
+    keys = list("ABCDEFGHIJKL")
+    rows = [(1, k, "X", 200 - 10 * i, 50) for i, k in enumerate(keys)]
+    rows += [(2, k, "X", 200 - 10 * i + (5 if i % 2 else -5), 50) for i, k in enumerate(keys)]
+    df = games(rows)
+    return df[df.team_key != "X"].reset_index(drop=True)
+
+
+def test_sacko_bracket_slots_and_odds():
+    from src.bracket import build_sacko
+    reg = _twelve_team_league()
+    s = build_sacko(reg, None, num_sims=4000, random_seed=2)
+    assert [x["key"] for x in s["seeds"]] == list("GHIJKL")          # seeds 7..12
+    r15, r16, r17 = (r["games"] for r in s["rounds"])
+    assert [(g["a"], g["b"]) for g in r15] == [("I", "L"), ("J", "K")]  # 9v12, 10v11
+    assert (r16[0]["a"], r16[0]["b"]) == (None, None)                 # Sacko game waits for losers
+    assert (r16[1]["a"], r16[2]["a"]) == ("H", "G")                   # 8 and 7 seeds wait for winners
+    assert s["sackoOdds"]["G"] == 0.0 and s["sackoOdds"]["H"] == 0.0
+    assert sum(s["sackoOdds"].values()) == pytest.approx(1.0, abs=1e-9)
+    assert s["sackoOdds"]["L"] > s["sackoOdds"]["I"]                  # the 12 seed is likeliest
+
+    played = games([(15, "I", "L", 120, 90), (15, "J", "K", 80, 100), (16, "L", "J", 70, 95)])
+    done = build_sacko(reg, played, num_sims=500, random_seed=2)
+    r16 = done["rounds"][1]["games"]
+    assert (r16[0]["a"], r16[0]["b"]) == ("L", "J")                   # losers meet
+    assert (r16[1]["b"], r16[2]["b"]) == ("I", "K")                   # winners advance
+    assert done["sacko"] == "L" and done["sackoOdds"]["L"] == 1.0
+
+
+def test_prize_pool_champion_takes_the_remainder():
+    from src.bracket import prize_pool
+    p = prize_pool(200, 12, 40, 14, 200, 200)
+    assert p["pool"] == 2400 and p["weeklyTotal"] == 560
+    assert p["champion"] == 1440 and p["unallocated"] == 0
+    with pytest.raises(ValueError):
+        prize_pool(100, 12, 40, 14, 400, 300)

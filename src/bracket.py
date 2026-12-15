@@ -141,3 +141,101 @@ def _simulate(seeds, mu, sd, r1, r2, fin, num_sims, random_seed) -> dict:
         out[k] = {"semis": round(semis, 3), "final": round(float(((top == k) | (bottom == k)).mean()), 3),
                   "title": round(float((champ == k).mean()), 3)}
     return out
+
+
+# --------------------------------------------------------------------------
+# Consolation bracket and the Sacko (last place)
+# --------------------------------------------------------------------------
+# The league's Yahoo consolation format (2023-2025 history, every season):
+#   week 15:  9 v 12, 10 v 11            (7 and 8 seeds wait)
+#   week 16:  loser(9v12) v loser(10v11) -> loser finishes 12th: the Sacko
+#             7 v winner(10v11), 8 v winner(9v12)
+#   week 17:  7th-place game (week-16 winners), 9th-place game (losers)
+
+def build_sacko(regular: pd.DataFrame, playoff_games: pd.DataFrame | None, *,
+                weeks: tuple[int, int, int] = (15, 16, 17), num_teams: int = 6,
+                num_sims: int = 20000, random_seed: int | None = 0) -> dict | None:
+    order = seed_order(regular)
+    if len(order) < num_teams + 6:
+        return None
+    seeds = order[num_teams:num_teams + 6]          # seeds 7..12
+    stats = _team_stats(regular)
+    mu = {k: float(stats.loc[k, "ppg"]) for k in seeds}
+    sd = {k: float(stats.loc[k, "sigma"]) for k in seeds}
+    s = {num_teams + 1 + i: k for i, k in enumerate(seeds)}
+    w1, w2, w3 = weeks
+
+    def game(a, b, week, slot):
+        g = {"slot": slot, "week": week, "a": a, "b": b, "pA": None, "score": None, "winner": None, "loser": None}
+        if a and b:
+            g["pA"] = round(win_prob(mu[a], sd[a], mu[b], sd[b]), 3)
+            res = _result(playoff_games, a, b, week)
+            if res:
+                g["score"] = [res["a"], res["b"]]
+                g["winner"] = res["winner"]
+                g["loser"] = b if res["winner"] == a else a
+        return g
+
+    g912 = game(s[9], s[12], w1, "9v12")
+    g1011 = game(s[10], s[11], w1, "10v11")
+    sacko = game(g912["loser"], g1011["loser"], w2, "sacko")
+    g8 = game(s[8], g912["winner"], w2, "8vW912")
+    g7 = game(s[7], g1011["winner"], w2, "7vW1011")
+    seventh = game(g7["winner"], g8["winner"], w3, "7th")
+    ninth = game(g7["loser"], g8["loser"], w3, "9th")
+
+    # Sacko odds: lose week 15, then lose the week-16 game between the losers.
+    rng = np.random.default_rng(random_seed)
+    n = num_sims
+
+    def play(a, b, known):
+        if known is not None:
+            return np.full(n, known, dtype=object), None
+        sa = np.zeros(n)
+        sb = np.zeros(n)
+        for k in seeds:
+            draw = rng.normal(mu[k], max(sd[k], 1e-9), n)
+            sa = np.where(a == k, draw, sa)
+            draw = rng.normal(mu[k], max(sd[k], 1e-9), n)
+            sb = np.where(b == k, draw, sb)
+        return np.where(sa >= sb, a, b), np.where(sa >= sb, b, a)
+
+    full = lambda k: np.full(n, k, dtype=object)  # noqa: E731
+
+    def winner_loser(g):
+        w, l_ = play(full(g["a"]), full(g["b"]), g["winner"])
+        if l_ is None:
+            l_ = full(g["loser"])
+        return w, l_
+
+    _, l1 = winner_loser(g912)
+    _, l2 = winner_loser(g1011)
+    if sacko["winner"]:
+        last = full(sacko["loser"])
+    else:
+        _, last = play(l1, l2, None)
+    odds = {k: round(float((last == k).mean()), 3) for k in seeds}
+    return {
+        "seeds": [{"seed": num_teams + 1 + i, "key": k} for i, k in enumerate(seeds)],
+        "rounds": [{"name": "Round one", "week": w1, "games": [g912, g1011]},
+                   {"name": "Sacko game and consolation semis", "week": w2, "games": [sacko, g8, g7]},
+                   {"name": "Placement games", "week": w3, "games": [seventh, ninth]}],
+        "sackoOdds": odds,
+        "sacko": sacko["loser"],
+    }
+
+
+def prize_pool(buy_in: float, num_teams: int, weekly: float, reg_weeks: int,
+               season: float, runner_up: float, champion: float | None = None) -> dict:
+    """The money: buy-in pool, and the champion's share as whatever is left
+    after the weekly pots, the regular-season pot and the runner-up (unless
+    config sets it outright)."""
+    pool = buy_in * num_teams
+    weekly_total = weekly * reg_weeks
+    remainder = pool - weekly_total - season - runner_up
+    champ = remainder if champion is None else champion
+    if champ < 0:
+        raise ValueError(f"prizes exceed the pool: {pool} < {weekly_total + season + runner_up}")
+    return {"pool": round(pool), "buyIn": round(buy_in), "weekly": round(weekly), "weeklyWeeks": int(reg_weeks),
+            "weeklyTotal": round(weekly_total), "season": round(season), "runnerUp": round(runner_up),
+            "champion": round(champ), "unallocated": round(remainder - champ)}
