@@ -15,6 +15,9 @@ league:
   # renames). Teams not listed get the first meaningful word of their name.
   # Weekly pot: the week's highest scorer wins this much (ties split it).
   weekly_prize: 40
+  # Regular-season pot: best record after the regular season (ties broken by
+  # points for, same as seeding). Paid only once every regular-season game is final.
+  season_prize: 300
   nicknames:
     "3": Factory    # The Freak Factory
     "10": Bandits   # The Backdoor Bandits

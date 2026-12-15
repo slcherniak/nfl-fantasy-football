@@ -73,3 +73,14 @@ def test_results_carry_forward_and_fix_odds():
     assert done["champion"] == "E"
     assert done["rounds"][2]["games"][0]["score"] == [101.0, 99.0]
     assert done["odds"]["E"]["title"] == 1.0 and done["odds"]["B"]["final"] == 1.0 and done["odds"]["A"]["final"] == 0.0
+
+
+def test_season_pot_goes_to_the_top_record_only_when_the_season_is_done():
+    from src.webdash import apply_season_pot
+    rows = [{"key": "6", "winnings": 160}, {"key": "8", "winnings": 80}, {"key": "1", "winnings": 0}]
+    apply_season_pot(rows, 300, season_done=False)
+    assert [r["winnings"] for r in rows] == [160, 80, 0] and all(r["seasonPot"] == 0 for r in rows)
+    rows = [{"key": "6", "winnings": 160}, {"key": "8", "winnings": 80}, {"key": "1", "winnings": 0}]
+    apply_season_pot(rows, 300, season_done=True)
+    assert rows[0] == {"key": "6", "winnings": 460, "weeklyWinnings": 160, "seasonPot": 300}
+    assert rows[1]["winnings"] == 80 and rows[1]["seasonPot"] == 0

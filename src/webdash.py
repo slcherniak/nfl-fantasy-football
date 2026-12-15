@@ -179,6 +179,9 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
     standings.sort(key=lambda r: (-r["wins"], -r["pf"]))
     for i, row in enumerate(standings):
         row["rank"] = i + 1
+    season_prize = float(settings.raw.get("league", {}).get("season_prize", 0))
+    season_done = bool(len(all_rows)) and bool((all_rows["is_complete"] == 1).all())
+    apply_season_pot(standings, season_prize, season_done)
 
     # --- quadrants ----------------------------------------------------------
     luck_quad = [
@@ -468,9 +471,23 @@ def build_data(conn: sqlite3.Connection, settings: Settings) -> dict:
         "txns": txn_data,
         "tiles": tiles,
         "weeklyPrize": round(weekly_prize),
+        "seasonPrize": round(season_prize),
         "history": history,
         "bracket": bracket_payload(conn, matchups, all_rows, standings, settings, history),
     }
+
+
+def apply_season_pot(standings: list[dict], prize: float, season_done: bool) -> None:
+    """Regular-season pot: once every regular-season game is final, the top
+    of the standings (already sorted by record, then points for) wins it.
+    Adds `seasonPot` to that row and folds it into `winnings`; every row
+    keeps its weekly-only total in `weeklyWinnings`."""
+    for row in standings:
+        row["weeklyWinnings"] = row.get("winnings", 0)
+        row["seasonPot"] = 0
+    if prize > 0 and season_done and standings:
+        standings[0]["seasonPot"] = round(prize)
+        standings[0]["winnings"] = standings[0]["weeklyWinnings"] + round(prize)
 
 
 def bracket_payload(conn: sqlite3.Connection, matchups: pd.DataFrame, all_rows: pd.DataFrame,
@@ -527,6 +544,12 @@ def bracket_payload(conn: sqlite3.Connection, matchups: pd.DataFrame, all_rows: 
     b["sheet"] = sheet
     b["manager"] = mgr
     b["pairs"] = pairs
+    # Once the field is set, the standings' playoff/title columns read from
+    # the bracket instead of going blank (no regular-season games left to sim).
+    if complete:
+        for row in standings:
+            row["playoffOdds"] = 1.0 if row["key"] in b["odds"] else 0.0
+            row["titleOdds"] = b["odds"].get(row["key"], {}).get("title", 0.0)
     return b
 
 
