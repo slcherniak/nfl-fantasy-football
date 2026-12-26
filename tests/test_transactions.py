@@ -84,6 +84,43 @@ class TestParseTransactions:
         assert len(keys) == len(set(keys))
 
 
+DEF_TXN_HTML = f"""
+<table class="Table Tst-transaction-table">
+<tr>
+  <td class="Grid-u-1-12 Ta-c"><span class="F-icon F-positive" title="Added Player"></span></td>
+  <td class="Fill-x No-pstart" colspan="2">
+    <div class="Pbot-xs">
+      <a href="https://sports.yahoo.com/nfl/teams/mia/" target="sports">Dolphins</a>
+      <span class="F-position Fz-xxs">Mia - DEF</span>
+      <h6 class="F-shade Fz-xxs">$12 Waiver</h6></div>
+    <div class="Pbot-xs">
+      <a href="https://sports.yahoo.com/nfl/teams/cleveland/" target="sports">Browns</a>
+      <span class="F-position Fz-xxs">Cle - DEF</span>
+      <h6 class="F-shade Fz-xxs"> To Waivers</h6></div>
+  </td>
+  <td class="Ta-end"><div><span class="Grid-u">
+      <a class="Tst-team-name" href="https://football.fantasysports.yahoo.com/f1/{LEAGUE}/5">LUMI</a>
+      <span class="Block F-timestamp Fz-xxs Nowrap">Dec 10, 3:45 am</span></span></div></td>
+</tr>
+</table>
+"""
+
+
+def test_defense_claims_are_kept():
+    """A DEF links to its team page, not /players/<id>. The parser once
+    matched only player links, so every defense add, drop and FAAB bid
+    vanished from the log (2021: Liam's $9 / $10 / $12 DEF claims)."""
+    rows = parse_transactions(BeautifulSoup(DEF_TXN_HTML, "lxml"), LEAGUE)
+    by_move = {r["move_type"]: r for r in rows}
+    assert set(by_move) == {"add", "drop"}
+    assert by_move["add"]["player_key"] == "team:mia"       # matches roster keys
+    assert by_move["add"]["player_name"] == "Dolphins"
+    assert by_move["add"]["faab_spent"] == 12.0
+    assert by_move["add"]["team_key"] == "5"
+    assert by_move["drop"]["player_key"] == "team:cleveland"
+    assert by_move["drop"]["faab_spent"] is None
+
+
 class TestTxnWeek:
     def test_clamps_and_maps(self):
         assert _txn_week(datetime.datetime(2026, 9, 9)) == 1    # Wed before week 1

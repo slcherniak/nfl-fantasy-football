@@ -133,6 +133,12 @@ color all season).
    from their link because Yahoo labels them "Browns" one week and
    "Cleveland" the next, and injury tags like `IR-R` look like a
    team-position pair, so the position regex only accepts real positions.
+   Transactions use the same rule: a DEF links to `/nfl/teams/<slug>`, not
+   `/players/<id>`. Matching only player links once dropped every defense
+   claim, drop and FAAB bid from every season (2015–2026). Stored history
+   files carry `txn_parser`; bump `history.TXN_PARSER_VERSION` when the
+   parser starts reading rows it used to miss, and `--players` re-reads
+   just those seasons' transaction logs.
 9. **Playoff-week placeholders:** weeks 15–17 show TBD matchups until seeds
    are set; the parser skips list items without two team links.
 

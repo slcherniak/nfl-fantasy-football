@@ -318,23 +318,35 @@ def _parse_txn_time(text: str) -> datetime.datetime | None:
     return parsed.replace(year=year)
 
 
+# A transaction names a player by a /players/<id> link, or a defense by its
+# /nfl/teams/<slug> link. Matching players only once dropped every DEF claim.
+_TXN_LINK = "a[href*='/players/'], a[href*='/nfl/teams/']"
+
+
 def _txn_players(cell: Any) -> list[dict[str, Any]]:
     """Player blocks inside one transaction cell. Each block holds the player
     link plus either a source line ('Free Agent', 'Waivers ($12)') for adds or
     a destination line ('To Waivers') for drops."""
     players = []
     for block in cell.find_all(["div", "p"], recursive=False):
-        link = block.select_one("a[href*='/players/']")
+        link = block.select_one(_TXN_LINK)
         if link is None:
             continue
         key_match = re.search(r"/players/(\d+)", link["href"])
+        team_match = _TEAM_LINK_RE.search(link["href"])
         pos_span = block.select_one("span.F-position")
         note = block.find("h6")
         note_text = note.get_text(" ", strip=True) if note else ""
         faab = re.search(r"\$(\d+)", note_text)
         players.append(
             {
-                "player_key": key_match.group(1) if key_match else re.sub(r"\W+", "-", link.get_text(strip=True).lower()),
+                # Defenses link to their team page; key them 'team:<slug>' to
+                # match the roster rows (same rule as parse_roster).
+                "player_key": (
+                    key_match.group(1) if key_match
+                    else "team:" + team_match.group(1).lower() if team_match
+                    else re.sub(r"\W+", "-", link.get_text(strip=True).lower())
+                ),
                 "player_name": link.get_text(strip=True),
                 "position": (pos_span.get_text(strip=True).split("-")[-1].strip() if pos_span else None),
                 "move_type": "drop" if note_text.startswith("To ") else "add",
@@ -397,13 +409,13 @@ def parse_transactions(soup: BeautifulSoup, league_id: str) -> list[dict[str, An
                 if side is None:
                     continue
                 team_key, ts = _txn_team(side, league_id)
-                cell = next((td for td in side.find_all("td") if td.select_one("a[href*='/players/']")), None)
+                cell = next((td for td in side.find_all("td") if td.select_one(_TXN_LINK)), None)
                 if cell is not None:
                     emit(team_key, ts, "trade", _txn_players(cell), move_override="trade-in")
             i += 2
             continue
         team_key, ts = _txn_team(tr, league_id)
-        cell = next((td for td in tr.find_all("td") if td.select_one("a[href*='/players/']")), None)
+        cell = next((td for td in tr.find_all("td") if td.select_one(_TXN_LINK)), None)
         if cell is not None:
             emit(team_key, ts, "add/drop", _txn_players(cell))
         i += 1
