@@ -226,3 +226,55 @@ def test_backfill_fills_gaps_incremental_stops_early(tmp_path):
     assert _adds(conn) == 3 and stub.calls == 2
     fetch_transactions(_PagedStub(10), conn, full=True)
     assert _adds(conn) == 10
+
+
+# Mirrors the live FAB Offers tab (/transactions?transactionsfilter=faab),
+# 2021: Amon-Ra went for $45 over Liam's $35; a $0 tie lost on priority.
+FAAB_LEAGUE = "319732"
+FAAB_HTML = f"""
+<table class="Table Tst-transaction-table">
+<tr>
+ <td class="Grid-u-1-12 Pstart-xl Px-lg Py-med"><span class="F-icon Fz-lg Cur-h" title="FAAB Outbid"></span></td>
+ <td class="No-pstart">
+  <a href="https://sports.yahoo.com/nfl/players/33500" target="sports">Amon-Ra St. Brown</a>
+  <span class="F-position Fz-xxs">Det - WR</span>
+  <h6 class="F-shade">$45 Winning Offer</h6>
+  <div class="Mtop-med Fz-xxs">
+   <p><a href="https://football.fantasysports.yahoo.com/2021/f1/{FAAB_LEAGUE}/5">Scordarrelle PaTDerSZN</a> $35 (Lower Offer)</p>
+   <p><a href="https://football.fantasysports.yahoo.com/2021/f1/{FAAB_LEAGUE}/7">The Illuminajee</a> $30 (Lower Offer)</p>
+  </div>
+ </td>
+ <td class="Fz-xxs">Awarded To:</td>
+ <td class="Ta-end"><div class="Grid-h-top Nowrap Ptop-med"><span class="Grid-u">
+   <a href="https://football.fantasysports.yahoo.com/2021/f1/{FAAB_LEAGUE}/12">Hennessy Ruggs</a>
+   <span class="Block F-timestamp Nowrap">Dec 23,3:22 am</span></span></div></td>
+</tr>
+<tr>
+ <td class="Grid-u-1-12 Pstart-xl Px-lg Py-med"><span class="F-icon Fz-lg Cur-h" title="FAAB Outbid"></span></td>
+ <td class="No-pstart">
+  <a href="https://sports.yahoo.com/nfl/teams/miami/" target="sports">Dolphins</a>
+  <span class="F-position Fz-xxs">Mia - DEF</span>
+  <h6 class="F-shade">$0 Winning Offer</h6>
+  <div class="Mtop-med Fz-xxs">
+   <p><a href="https://football.fantasysports.yahoo.com/2021/f1/{FAAB_LEAGUE}/10">Wayne Enterprises®</a> $0 (Lower waiver priority)</p>
+  </div>
+ </td>
+ <td class="Fz-xxs">Awarded To:</td>
+ <td class="Ta-end"><div class="Grid-h-top Nowrap Ptop-med"><span class="Grid-u">
+   <a href="https://football.fantasysports.yahoo.com/2021/f1/{FAAB_LEAGUE}/5">Scordarrelle PaTDerSZN</a>
+   <span class="Block F-timestamp Nowrap">Dec 10,3:45 am</span></span></div></td>
+</tr>
+</table>
+"""
+
+
+def test_faab_offers_keep_losing_bids():
+    from src.scrape import parse_faab_offers
+    rows = parse_faab_offers(BeautifulSoup(FAAB_HTML, "lxml"), FAAB_LEAGUE)
+    amon = [(r["team_key"], r["bid"], r["result"], r["reason"]) for r in rows if r["player_key"] == "33500"]
+    assert amon == [("12", 45.0, "won", None), ("5", 35.0, "lost", "Lower Offer"), ("7", 30.0, "lost", "Lower Offer")]
+    dst = [r for r in rows if r["player_key"] == "team:miami"]
+    assert [(r["team_key"], r["result"], r["reason"]) for r in dst] == [
+        ("5", "won", None), ("10", "lost", "Lower waiver priority")]
+    # 'Dec 23,3:22 am' (no space after the comma) still parses to a date.
+    assert {r["transaction_key"] for r in rows} == {"2026-12-23-33500", "2026-12-10-team:miami"}

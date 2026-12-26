@@ -311,7 +311,8 @@ def _parse_txn_time(text: str) -> datetime.datetime | None:
     """'Oct 20, 2:06 pm' — the page omits the year; infer from the season
     (Aug-Dec = 2026, Jan onward = 2027)."""
     try:
-        parsed = datetime.datetime.strptime(text.strip(), "%b %d, %I:%M %p")
+        # The FAB Offers tab drops the space after the comma ('Dec 23,3:22 am').
+        parsed = datetime.datetime.strptime(re.sub(r",\s*", ", ", text.strip()), "%b %d, %I:%M %p")
     except ValueError:
         return None
     year = 2026 if parsed.month >= 8 else 2027
@@ -323,6 +324,18 @@ def _parse_txn_time(text: str) -> datetime.datetime | None:
 _TXN_LINK = "a[href*='/players/'], a[href*='/nfl/teams/']"
 
 
+def _txn_player_key(link: Any) -> str:
+    """/players/<id> for a player; defenses link to their team page and are
+    keyed 'team:<slug>' to match the roster rows (same rule as parse_roster)."""
+    key_match = re.search(r"/players/(\d+)", link["href"])
+    if key_match:
+        return key_match.group(1)
+    team_match = _TEAM_LINK_RE.search(link["href"])
+    if team_match:
+        return "team:" + team_match.group(1).lower()
+    return re.sub(r"\W+", "-", link.get_text(strip=True).lower())
+
+
 def _txn_players(cell: Any) -> list[dict[str, Any]]:
     """Player blocks inside one transaction cell. Each block holds the player
     link plus either a source line ('Free Agent', 'Waivers ($12)') for adds or
@@ -332,21 +345,13 @@ def _txn_players(cell: Any) -> list[dict[str, Any]]:
         link = block.select_one(_TXN_LINK)
         if link is None:
             continue
-        key_match = re.search(r"/players/(\d+)", link["href"])
-        team_match = _TEAM_LINK_RE.search(link["href"])
         pos_span = block.select_one("span.F-position")
         note = block.find("h6")
         note_text = note.get_text(" ", strip=True) if note else ""
         faab = re.search(r"\$(\d+)", note_text)
         players.append(
             {
-                # Defenses link to their team page; key them 'team:<slug>' to
-                # match the roster rows (same rule as parse_roster).
-                "player_key": (
-                    key_match.group(1) if key_match
-                    else "team:" + team_match.group(1).lower() if team_match
-                    else re.sub(r"\W+", "-", link.get_text(strip=True).lower())
-                ),
+                "player_key": _txn_player_key(link),
                 "player_name": link.get_text(strip=True),
                 "position": (pos_span.get_text(strip=True).split("-")[-1].strip() if pos_span else None),
                 "move_type": "drop" if note_text.startswith("To ") else "add",
@@ -420,6 +425,49 @@ def parse_transactions(soup: BeautifulSoup, league_id: str) -> list[dict[str, An
             emit(team_key, ts, "add/drop", _txn_players(cell))
         i += 1
     return rows_out
+
+
+_OFFER_RE = re.compile(r"\$(\d+)\s*\(([^)]*)\)")
+
+
+def parse_faab_offers(soup: BeautifulSoup, league_id: str) -> list[dict[str, Any]]:
+    """One page of /transactions?transactionsfilter=faab: each contested
+    waiver claim with the winning bid and every losing bid. The all-
+    transactions list only shows winners, so this is the one place a lost
+    bid (e.g. $35 on a player who went for $45) is recorded.
+
+    One row per bid: result 'won' or 'lost'; reason is Yahoo's note on a
+    losing bid ('Lower Offer', 'Lower waiver priority', 'Invalid claim due
+    to previous transaction')."""
+    table = soup.select_one("table.Tst-transaction-table")
+    if table is None:
+        return []
+    out: list[dict[str, Any]] = []
+    for tr in table.find_all("tr"):
+        cell = tr.select_one("td.No-pstart")
+        link = cell.select_one(_TXN_LINK) if cell else None
+        win = re.search(r"\$(\d+)", (cell.find("h6") or cell).get_text(" ", strip=True)) if link else None
+        winner, ts = _txn_team(tr, league_id)
+        if link is None or win is None or not winner or not ts:
+            continue
+        base = {
+            # Date-keyed like transactions: Yahoo renders times in the
+            # viewer's timezone, so clock times vary between fetches.
+            "transaction_key": f"{ts.date().isoformat()}-{_txn_player_key(link)}",
+            "player_key": _txn_player_key(link),
+            "player_name": link.get_text(strip=True),
+            "week": _txn_week(ts),
+            "timestamp": int(ts.timestamp()),
+        }
+        out.append({**base, "team_key": winner, "bid": float(win.group(1)), "result": "won", "reason": None})
+        for p in cell.select("div.Mtop-med p"):
+            team_link = p.select_one(f"a[href*='/f1/{league_id}/']")
+            team = re.search(rf"/f1/{league_id}/(\d+)", team_link["href"]) if team_link else None
+            bid = _OFFER_RE.search(p.get_text(" ", strip=True))
+            if team and bid:
+                out.append({**base, "team_key": team.group(1), "bid": float(bid.group(1)),
+                            "result": "lost", "reason": bid.group(2).strip()})
+    return out
 
 
 TXN_MAX_PAGES = 80  # safety cap only: 2,000 rows; a full season is ~25 pages
