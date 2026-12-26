@@ -315,6 +315,23 @@ def fetch_season_players(year: int, data: dict[str, Any], cookies: str | None = 
             for r in rows:
                 rosters.append([week, t["team_key"], r["player_key"], r["player_name"], r["slot"], r["points"]])
         logger.info("%s week %d: %d roster rows so far", year, week, len(rosters))
+    txns = fetch_season_transactions(year, data, cookies, s)
+    offers = fetch_season_faab_offers(year, data, cookies, s)
+    logger.info("%s: %d roster rows, %d transaction rows, %d FAAB bids", year, len(rosters), len(txns), len(offers))
+    return {"season": year, "roster_cols": ["week", "team_key", "player_key", "player_name", "slot", "points"],
+            "rosters": rosters, "transactions": txns, "txn_parser": TXN_PARSER_VERSION, "faab_offers": offers}
+
+
+# Bump when scrape.parse_transactions starts reading rows it used to miss, so
+# stored seasons re-read their transaction log. 2 = defense (DEF) claims kept.
+TXN_PARSER_VERSION = 2
+
+
+def fetch_season_transactions(year: int, data: dict[str, Any], cookies: str | None = None,
+                              scraper: "SeasonScraper | None" = None) -> list[dict[str, Any]]:
+    """The full transaction log for one past season (newest page first)."""
+    lid = data["league_id"]
+    s = scraper or SeasonScraper(year, lid, cookies)
     txns, seen = [], set()
     for page in range(60):
         path = f"/transactions?transactionsfilter=all&count={page * 25}" if page else "/transactions"
@@ -325,18 +342,41 @@ def fetch_season_players(year: int, data: dict[str, Any], cookies: str | None = 
         for r in fresh:
             seen.add((r["transaction_key"], r["player_key"], r["move_type"], r["timestamp"]))
         txns.extend(fresh)
-    txns = reseason_transactions(txns, year, max(weeks))
-    logger.info("%s: %d roster rows, %d transaction rows", year, len(rosters), len(txns))
-    return {"season": year, "roster_cols": ["week", "team_key", "player_key", "player_name", "slot", "points"],
-            "rosters": rosters, "transactions": txns}
+    return reseason_transactions(txns, year, max(g["week"] for g in data["games"]))
 
 
-def players_complete(players: dict[str, Any], season_data: dict[str, Any]) -> bool:
-    """Every team has a lineup every week, and transactions were read."""
+def fetch_season_faab_offers(year: int, data: dict[str, Any], cookies: str | None = None,
+                             scraper: "SeasonScraper | None" = None) -> list[dict[str, Any]]:
+    """Every contested waiver claim of one past season with the winning and
+    losing bids (the FAB Offers tab; the main log shows winners only)."""
+    lid = data["league_id"]
+    s = scraper or SeasonScraper(year, lid, cookies)
+    offers, seen = [], set()
+    for page in range(40):
+        path = f"/transactions?transactionsfilter=faab&count={page * 25}" if page else "/transactions?transactionsfilter=faab"
+        rows = scrape.parse_faab_offers(s.get(path), lid)
+        fresh = [r for r in rows if (r["transaction_key"], r["team_key"], r["result"]) not in seen]
+        if not fresh:
+            break
+        for r in fresh:
+            seen.add((r["transaction_key"], r["team_key"], r["result"]))
+        offers.extend(fresh)
+    return reseason_transactions(offers, year, max(g["week"] for g in data["games"]))
+
+
+def rosters_complete(players: dict[str, Any], season_data: dict[str, Any]) -> bool:
+    """Every team has a lineup every week."""
     have = {(r[0], str(r[1])) for r in players.get("rosters", [])}
     weeks = {g["week"] for g in season_data["games"]}
     need = {(w, str(t["team_key"])) for w in weeks for t in season_data["teams"]}
-    return need <= have and bool(players.get("transactions"))
+    return need <= have
+
+
+def players_complete(players: dict[str, Any], season_data: dict[str, Any]) -> bool:
+    """Every team has a lineup every week, and transactions were read by the
+    current parser (older files lack every DEF claim)."""
+    return (rosters_complete(players, season_data) and bool(players.get("transactions"))
+            and players.get("txn_parser", 1) >= TXN_PARSER_VERSION and "faab_offers" in players)
 
 
 def load_players(season: int, folder: Path = PLAYERS_DIR) -> dict[str, Any] | None:
@@ -426,7 +466,23 @@ def main(argv: list[str] | None = None) -> None:
             if only and int(year) not in only:
                 continue
             f = PLAYERS_DIR / f"players_{year}.json"
-            if f.exists() and int(year) not in args.refresh and players_complete(json.loads(f.read_text()), data):
+            stored = json.loads(f.read_text()) if f.exists() else None
+            if stored and int(year) not in args.refresh and players_complete(stored, data):
+                continue
+            if stored and int(year) not in args.refresh and rosters_complete(stored, data):
+                # Lineups are fine; re-read only what is stale (~40 pages for
+                # the log, a few for FAAB bids) instead of every lineup page.
+                try:
+                    if stored.get("txn_parser", 1) < TXN_PARSER_VERSION or not stored.get("transactions"):
+                        stored["transactions"] = fetch_season_transactions(int(year), data, cookies)
+                        stored["txn_parser"] = TXN_PARSER_VERSION
+                    if "faab_offers" not in stored:
+                        stored["faab_offers"] = fetch_season_faab_offers(int(year), data, cookies)
+                except PermissionError as exc:   # another login's season (e.g. 2015-16)
+                    logger.warning("skipping %s transactions: %s", year, exc)
+                    continue
+                f.write_text(json.dumps(stored, separators=(",", ":"), ensure_ascii=False))
+                logger.info("Re-read transactions/FAAB bids -> %s", f)
                 continue
             f.write_text(json.dumps(fetch_season_players(int(year), data, cookies), separators=(",", ":"), ensure_ascii=False))
             logger.info("Wrote %s", f)

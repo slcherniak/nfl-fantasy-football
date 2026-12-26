@@ -340,3 +340,18 @@ def test_schedule_records(frames):
     recs = {r["label"]: r for r in M.record_book(games, teams)}
     assert (recs["Most points against"]["value"], recs["Most points against"]["mid"], recs["Most points against"]["season"]) == (105.0, "a", 2024)
     assert (recs["Most robbed losses"]["value"], recs["Most robbed losses"]["mid"], recs["Most robbed losses"]["season"]) == (1, "a", 2024)
+
+
+def test_stale_transaction_parser_marks_season_incomplete():
+    """Season files read before DEF claims were parsed (no txn_parser marker)
+    or before losing FAAB bids were read must be re-read, but complete lineups
+    alone don't force a full re-pull."""
+    season = {"games": [{"week": 1}, {"week": 2}], "teams": [{"team_key": "1"}, {"team_key": "2"}]}
+    rosters = [[w, t, "p", "P", "QB", 1.0] for w in (1, 2) for t in ("1", "2")]
+    old = {"rosters": rosters, "transactions": [{"x": 1}]}
+    assert H.rosters_complete(old, season)
+    assert not H.players_complete(old, season)
+    fresh = dict(old, txn_parser=H.TXN_PARSER_VERSION)
+    assert not H.players_complete(fresh, season)          # FAAB bids not read yet
+    assert H.players_complete(dict(fresh, faab_offers=[]), season)
+    assert not H.rosters_complete({"rosters": rosters[:-1]}, season)
